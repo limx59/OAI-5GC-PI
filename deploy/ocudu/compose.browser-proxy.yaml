@@ -1,0 +1,13 @@
+services:
+  browser-proxy:
+    image: oai-pi-ocudu-browser-proxy:arm64-demo
+    pull_policy: never
+    network_mode: "container:oai-pi-ocudu-zmq-lab-nrue-1"
+    volumes:
+      - type: bind
+        source: ./.local/browser-proxy.conf
+        target: /etc/tinyproxy/demo.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: "no"
