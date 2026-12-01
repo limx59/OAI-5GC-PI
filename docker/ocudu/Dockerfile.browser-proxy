@@ -1,0 +1,9 @@
+FROM docker_ueransim:latest
+
+USER root
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+       tinyproxy curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+ENTRYPOINT ["tinyproxy", "-d", "-c", "/etc/tinyproxy/demo.conf"]
