@@ -1,6 +1,6 @@
 services:
   browser-proxy:
-    image: oai-pi-ocudu-browser-proxy:arm64-demo
+    image: limx59/oai-pi-ocudu-browser-proxy:arm64-demo
     pull_policy: never
     network_mode: "container:oai-pi-ocudu-zmq-lab-nrue-1"
     volumes:

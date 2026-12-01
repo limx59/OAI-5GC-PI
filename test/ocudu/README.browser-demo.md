@@ -38,7 +38,24 @@ sudo docker build \
 ```
 
 The Dockerfile requires the existing local `docker_ueransim:latest` base.
-The browser proxy image has not yet been published as part of this demo.
+The published proxy image is `limx59/oai-pi-ocudu-browser-proxy:arm64-demo`.
+It was pushed to Docker Hub and pulled successfully as `linux/arm64`.
+
+Repository digest:
+
+```text
+sha256:17781da307823d70648ec28663f91f9d22b74b63a9801e108498c920ef28ce0b
+```
+
+To use the published image without building locally:
+
+```bash
+sudo docker pull --platform linux/arm64 \
+  limx59/oai-pi-ocudu-browser-proxy:arm64-demo
+```
+
+The demo Compose file selects this published tag. Its `pull_policy: never`
+requires pulling the image before starting the proxy.
 
 ## Start the proxy
 
