@@ -968,3 +968,12 @@ silently relaxing these thresholds.
 
 Track sustained-session rounds and fresh-container rounds separately.
 Retain failed-run evidence as well as successful results.
+
+## ReDroid browser and video demo
+
+Google browsing and YouTube playback were demonstrated through the OAI UE,
+OCUDU ZeroMQ gNB and Open5GS UPF. Proxy requests and UPF packet capture
+provide supporting traffic evidence.
+
+See the [browser and video demo guide](README.browser-demo.md) for setup,
+MacBook display commands, live monitoring and scope limitations.
