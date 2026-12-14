@@ -1,0 +1,42 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: nvidia-device-plugin
+  namespace: kube-system
+spec:
+  repo: https://nvidia.github.io/k8s-device-plugin
+  chart: nvidia-device-plugin
+  version: "0.20.2"
+  targetNamespace: nvidia-device-plugin
+  createNamespace: true
+  failurePolicy: abort
+  valuesContent: |-
+    runtimeClassName: nvidia
+
+    nodeSelector:
+      GPU-Node: "true"
+
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: GPU-Node
+                  operator: In
+                  values:
+                    - "true"
+
+    devicePlugin:
+      enabled: true
+
+    migStrategy: none
+    failOnInitError: true
+    deviceDiscoveryStrategy: nvml
+    deviceListStrategy: envvar
+    deviceIDStrategy: uuid
+
+    gfd:
+      enabled: false
+
+    nfd:
+      enabled: false
