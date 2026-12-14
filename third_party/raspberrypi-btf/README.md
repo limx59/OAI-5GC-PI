@@ -1,5 +1,248 @@
 # Raspberry Pi 5 External BTF Support
 
+<!-- OAI-PI-GIT-LFS-GUIDE -->
+
+> **Important — Git LFS Requirement**
+>
+> This repository uses Git Large File Storage (Git LFS)
+> to distribute the complete Raspberry Pi Linux kernel
+> source archive.
+>
+> Git LFS is required when retrieving the complete
+> kernel source archive from GitLab for BTF compilation.
+>
+> Without Git LFS, the downloaded archive may contain
+> only a small text pointer instead of the actual
+> kernel source package.
+>
+> Git LFS is optional for developers using the
+> precompiled BTF artifact or other project components
+> that do not depend on the kernel source archive.
+
+## Git LFS Requirements and Troubleshooting
+
+### When Is Git LFS Required?
+
+| Operation | Git LFS required |
+|---|---|
+| Read project documentation | No |
+| Deploy K3s | No |
+| Deploy Cilium using existing artifacts | No |
+| Deploy NVIDIA Device Plugin | No |
+| Install the precompiled external BTF | No |
+| Verify the installed external BTF | No |
+| Download the complete kernel source from GitLab | Yes |
+| Extract the kernel source retrieved through Git LFS | Full archive required |
+| Rebuild BTF from the distributed source | Full archive required |
+
+Once the complete source archive has been downloaded,
+Git LFS is no longer required for local kernel compilation.
+
+### Files Managed by Git LFS
+
+The following kernel source archive is managed by Git LFS.
+
+```text
+third_party/raspberrypi-btf/sources/linux_6.12.109.orig.tar.xz
+```
+
+| Property | Value |
+|---|---|
+| Source version | Linux 6.12.109 |
+| Archive format | XZ compressed tar archive |
+| Approximate size | 142 MiB |
+| Storage mechanism | Git LFS |
+
+The expected SHA256 digest is:
+
+```text
+5484e552a334e15019f4aeba89e5b58f04651cf2f4e24e04de9f152f1c38e3fa
+```
+
+All other files in this component are stored as
+regular Git objects.
+
+### Scenario A — Clone with Git LFS
+
+Install Git LFS before cloning the repository.
+
+```bash
+sudo apt-get update
+
+sudo apt-get install -y git git-lfs
+
+git lfs install
+
+git lfs version
+```
+
+Clone the development branch.
+
+```bash
+git clone --branch k3s \
+  https://gitlab.com/limx59/oai-5gc-pi.git
+
+cd oai-5gc-pi
+
+git lfs pull
+```
+
+A correctly configured Git LFS client normally downloads
+the required objects during checkout.
+
+The explicit pull command also retrieves missing LFS
+objects for the current checkout.
+
+### Scenario B — Repository Already Cloned
+
+An existing checkout can be repaired without cloning
+the entire repository again.
+
+Run the following commands from the repository root.
+
+```bash
+sudo apt-get update
+
+sudo apt-get install -y git-lfs
+
+git lfs install
+
+git lfs pull
+```
+
+Verify tracked LFS objects.
+
+```bash
+git lfs ls-files --long
+```
+
+Verify the source archive and all reference files.
+
+```bash
+(
+  set -eu
+
+  cd third_party/raspberrypi-btf
+
+  ls -lh sources/
+
+  sha256sum -c SHA256SUMS
+)
+```
+
+### Scenario C — Use Precompiled BTF without Git LFS
+
+Developers who only need the precompiled external BTF
+can skip downloading the large kernel source archive.
+
+The following example intentionally skips automatic
+LFS object downloads during cloning.
+
+```bash
+GIT_LFS_SKIP_SMUDGE=1 \
+  git clone --branch k3s \
+  https://gitlab.com/limx59/oai-5gc-pi.git
+
+cd oai-5gc-pi/third_party/raspberrypi-btf
+
+export BTF_ROOT="$PWD"
+```
+
+Install the BTF parsing utility.
+
+```bash
+sudo apt install --no-remove pahole
+```
+
+Verify the precompiled artifact independently.
+
+```bash
+./scripts/verify-btf.sh
+```
+
+Check installation prerequisites.
+
+```bash
+./scripts/install-btf.sh --check
+```
+
+Install the precompiled BTF.
+
+```bash
+./scripts/install-btf.sh --install
+```
+
+Verify the installed artifact.
+
+```bash
+./scripts/verify-btf.sh --installed
+```
+
+The full `SHA256SUMS` verification includes the kernel
+source archive and will report a mismatch if that archive
+has intentionally been skipped.
+
+Use the artifact-specific verification script when
+following the precompiled deployment workflow.
+
+### Detect a Git LFS Pointer File
+
+Run the following commands from the repository root.
+
+```bash
+(
+  set -eu
+
+  archive="third_party/raspberrypi-btf/sources/linux_6.12.109.orig.tar.xz"
+
+  ls -lh "$archive"
+
+  stat -c '%n %s bytes' "$archive"
+
+  if head -c 256 "$archive" |
+      grep -aFq 'version https://git-lfs.github.com/spec/v1'; then
+      echo "Git LFS pointer detected."
+      echo "Run git lfs pull."
+      exit 1
+  fi
+
+  printf '%s  %s\n' \
+    '5484e552a334e15019f4aeba89e5b58f04651cf2f4e24e04de9f152f1c38e3fa' \
+    "$archive" | sha256sum -c -
+
+  echo "Complete kernel source archive: PASS"
+)
+```
+
+### Common Git LFS Problems
+
+| Symptom | Possible cause | Resolution |
+|---|---|---|
+| Archive is approximately 130 bytes | LFS pointer only | Run `git lfs pull` |
+| Git reports that lfs is unavailable | Git LFS is missing | Install `git-lfs` |
+| SHA256 verification fails | Missing or corrupted archive | Retrieve and verify the LFS object |
+| XZ extraction fails | Incomplete or invalid archive | Verify the archive checksum |
+| LFS download authentication fails | GitLab credentials or access | Verify GitLab access |
+| LFS download is rejected | Server storage or transfer restrictions | Check GitLab project storage and access |
+
+### Automatic Build Protection
+
+The automated build script detects missing kernel
+source archives and Git LFS pointer files before
+starting kernel compilation.
+
+Run the read-only validation.
+
+```bash
+./scripts/build-btf.sh --check
+```
+
+If a pointer file is detected, the script stops and
+prints recovery instructions.
+
+The script does not automatically install Git LFS,
+download source archives or modify the Git checkout.
+
 This directory provides the Raspberry Pi Linux kernel
 source package, kernel configuration files, precompiled
 BPF Type Format (BTF) metadata and reproducible build

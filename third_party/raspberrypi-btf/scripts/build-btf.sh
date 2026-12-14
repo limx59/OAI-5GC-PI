@@ -86,6 +86,64 @@ if [[ "$(getconf PAGESIZE)" != "4096" ]]; then
 fi
 
 echo
+# OAI-PI Git LFS source archive preflight
+
+echo
+echo "=== Verify Git LFS Source Archive ==="
+
+archive="$BTF_ROOT/sources/linux_6.12.109.orig.tar.xz"
+
+expected_archive_sha256="5484e552a334e15019f4aeba89e5b58f04651cf2f4e24e04de9f152f1c38e3fa"
+
+show_lfs_recovery() {
+    echo
+    echo "Retrieve the complete kernel source archive."
+    echo
+    echo "Install Git LFS on Debian or Ubuntu:"
+    echo
+    echo "  sudo apt-get update"
+    echo "  sudo apt-get install -y git-lfs"
+    echo "  git lfs install"
+    echo
+    echo "From the existing repository, run:"
+    echo
+    echo "  git lfs pull"
+    echo
+    echo "Then retry the build environment check."
+}
+
+if [[ ! -f "$archive" || ! -s "$archive" ]]; then
+    echo "ERROR: Kernel source archive is missing or empty."
+    show_lfs_recovery
+    exit 1
+fi
+
+if head -c 256 "$archive" |
+    grep -aFq 'version https://git-lfs.github.com/spec/v1'; then
+
+    echo "ERROR: Git LFS pointer detected."
+    echo "The complete kernel source archive is unavailable."
+    echo "File: $archive"
+
+    show_lfs_recovery
+    exit 1
+fi
+
+echo "Archive: $archive"
+
+stat -c 'Archive size: %s bytes' "$archive"
+
+if ! printf '%s  %s\n' \
+    "$expected_archive_sha256" "$archive" |
+    sha256sum -c -; then
+
+    echo "ERROR: Kernel source archive checksum mismatch."
+    echo "Verify the source archive before continuing."
+    exit 1
+fi
+
+echo "Complete kernel source archive: PASS"
+
 echo "=== Verify Build Dependencies ==="
 
 "$SCRIPT_DIR/install-dependencies.sh" --check

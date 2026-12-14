@@ -1,5 +1,55 @@
 # OAI-Pi Heterogeneous K3s Infrastructure
 
+<!-- OAI-PI-GIT-LFS-GUIDE -->
+
+> **Important — Git LFS Requirement**
+>
+> This repository uses Git Large File Storage (Git LFS)
+> to distribute the complete Raspberry Pi Linux kernel
+> source archive.
+>
+> Git LFS is required when retrieving the complete
+> kernel source archive from GitLab for BTF compilation.
+>
+> Without Git LFS, the downloaded archive may contain
+> only a small text pointer instead of the actual
+> kernel source package.
+>
+> Git LFS is optional for developers using the
+> precompiled BTF artifact or other project components
+> that do not depend on the kernel source archive.
+
+### Git LFS Installation and Repository Download
+
+For a complete checkout including the Raspberry Pi
+kernel source archive, install Git LFS before cloning.
+
+```bash
+sudo apt-get update
+
+sudo apt-get install -y git git-lfs
+
+git lfs install
+
+git clone --branch k3s \
+  https://gitlab.com/limx59/oai-5gc-pi.git
+```
+
+If the repository has already been cloned, run the
+following commands from the existing repository root.
+
+```bash
+sudo apt-get install -y git-lfs
+
+git lfs install
+
+git lfs pull
+```
+
+See the [Raspberry Pi BTF documentation](../third_party/raspberrypi-btf/README.md)
+for complete source retrieval, compilation and
+installation instructions.
+
 > **Username convention:** `develop` is an example Linux and SSH username used throughout this document. Replace it with your actual username before executing the commands. Adjust the IP addresses and network interfaces to match your deployment environment.
 
 ## 1. Project Overview

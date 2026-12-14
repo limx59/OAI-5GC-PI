@@ -1,5 +1,71 @@
 # Raspberry Pi 5 External BTF Automation
 
+<!-- OAI-PI-GIT-LFS-GUIDE -->
+
+> **Important — Git LFS Requirement**
+>
+> This repository uses Git Large File Storage (Git LFS)
+> to distribute the complete Raspberry Pi Linux kernel
+> source archive.
+>
+> Git LFS is required when retrieving the complete
+> kernel source archive from GitLab for BTF compilation.
+>
+> Without Git LFS, the downloaded archive may contain
+> only a small text pointer instead of the actual
+> kernel source package.
+>
+> Git LFS is optional for developers using the
+> precompiled BTF artifact or other project components
+> that do not depend on the kernel source archive.
+
+### Git LFS Preflight
+
+Before compiling the kernel, verify that the complete
+Linux source archive is available.
+
+From the repository root, retrieve any missing objects.
+
+```bash
+git lfs install
+
+git lfs pull
+```
+
+If Git LFS is missing on Debian or Ubuntu, install it first.
+
+```bash
+sudo apt-get update
+
+sudo apt-get install -y git-lfs
+```
+
+Run the automated source and dependency checks from
+the BTF component directory.
+
+```bash
+./scripts/build-btf.sh --check
+```
+
+The build script detects incomplete Git LFS checkouts
+before source extraction.
+
+Developers using the precompiled BTF artifact can
+skip the kernel source download and use the
+artifact-specific verification procedure.
+
+```bash
+./scripts/verify-btf.sh
+
+./scripts/install-btf.sh --check
+```
+
+The complete source checksum manifest requires all
+source archives to be present.
+
+See the [Git LFS troubleshooting guide](README.md#git-lfs-requirements-and-troubleshooting)
+for additional recovery procedures.
+
 ## 1. Overview
 
 This guide describes the automated generation, extraction,
