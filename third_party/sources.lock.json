@@ -19,6 +19,11 @@
       "path": "third_party/uhd/src",
       "url": "https://github.com/EttusResearch/uhd.git",
       "commit": "308126a479ca19dfaebfe4784b375e608788d763"
+    },
+    {
+      "path": "third_party/minimind/src",
+      "url": "https://github.com/jingyaogong/minimind.git",
+      "commit": "96de8920ad12d888fb5c1c8ab4a42065f4c2ed98"
     }
   ],
   "applied_patches": [
