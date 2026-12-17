@@ -1,0 +1,16 @@
+*.pth
+*.pt
+*.safetensors
+*.jsonl*
+*.parquet
+*.arrow
+*.log
+*.csv
+*.err
+dataset/
+checkpoints/
+out/
+minimind-runs/
+__pycache__/
+.cache/
+split.json
