@@ -1,148 +1,105 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-export PATH="$HOME/.local/bin:/usr/lib/wsl/lib:$PATH"
-
-cd "$HOME/minimind"
-
+umask 077
+export PATH="$HOME/.local/bin:$PATH"
+unset PYTHONOPTIMIZE
+repo="$HOME/minimind"
+runs="$HOME/minimind-runs"
 py="$HOME/.venv-minimind-train/bin/python"
 
-runs="$HOME/minimind-runs"
+dir=$(cd "$(dirname "$0")" && pwd)
 
-mkdir -p "$runs/logs"
+d="$runs/full_b4_01"
+
+name=pretrain_p16v_b4_01
+
+w="$repo/out/${name}_768.pth"
+
+ck="$repo/checkpoints/${name}_768_resume.pth"
+
+mkdir -p "$d"
+
+if [[ ${1:-} != --worker ]]; then
+    tmux new-session -d -s mm-b4-01 bash "$(realpath "$0")" --worker "$@"
+    echo "$d/train.log"
+    exit 0
+fi
+
+shift
+
+exec >>"$d/train.log" 2>&1
 
 exec 9>>"$runs/train.lock"
 
 flock -n 9 || {
-  echo "Another training process is active"
-  exit 1
+    echo "Training lock busy"
+    exit 1
 }
 
-if tmux has-session -t '=mm-b4-01' 2>/dev/null; then
-  echo "Original training session is active"
-  exit 1
+exec 8>>"$d/lock"
+
+flock -n 8
+
+test ! -e "$d/DONE"
+
+gpu=
+resume=0
+
+if [[ ${1:-} == --resume ]]; then
+    test -s "$ck"
+    resume=1
+else
+    test "$#" = 0
+
+    for p in "$w" "$ck" "$repo/checkpoints/${name}_768.pth"; do
+        [[ ! -e "$p" && ! -L "$p" ]] || {
+            echo "Exists: $p"
+            exit 1
+        }
+    done
 fi
 
-if [ -f "$runs/full_b4_01/lock" ]; then
-  exec 8>>"$runs/full_b4_01/lock"
-  flock -n 8 || exit 1
-fi
+trap 'echo $? > "$d/exit.code"; if [[ -n ${gpu:-} ]]; then kill "$gpu" 2>/dev/null || true; fi' EXIT
 
+cd "$repo/trainer"
 
-
-cd "$HOME/minimind/trainer"
-
-data="../dataset/pretrain_t2t_mini.jsonl"
-
-mode=${1:-}
-
-case "$mode" in
-  smoke)
-    rows=32
-    batch=2
-    acc=4
-    seq=256
-    log=1
-    save=16
-    ;;
-
-  pilot|b4|b8)
-    rows=512
-    seq=768
-
-    case "$mode" in
-      pilot) batch=2 ;;
-      b4) batch=4 ;;
-      b8) batch=8 ;;
-    esac
-
-    acc=$((16/batch))
-    log=$((32/batch))
-    save=$((512/batch))
-    ;;
-
-  full)
-    rows=0
-    batch=4
-    acc=4
-    seq=768
-    log=100
-    save=4096
-    ;;
-
-  *)
-    echo "Usage: $0 smoke|pilot|b4|b8|full"
-    exit 2
-    ;;
-esac
-
-test -s "$data"
-
-run=$(mktemp -d "$runs/${mode}_XXXXXXXX")
-
-name="pretrain_${run##*/}"
-
-echo "=========================================="
-echo "       MiniMind Pretraining"
-echo "=========================================="
-echo "Start Time: $(date)"
-echo "Run Directory: $run"
-echo "Training Mode: $mode"
-echo "Batch Size: $batch"
-echo "Gradient Accumulation: $acc"
-echo "Sequence Length: $seq"
-echo "Epochs: 1"
-echo "Precision: BF16"
-
-if (( rows )); then
-  head -n "$rows" "$data" > "$run/data.jsonl"
-
-  data="$run/data.jsonl"
-
-  test "$(wc -l < "$data")" -eq "$rows"
-fi
-
-echo "=== GPU Status ==="
-
-nvidia-smi
-
-echo "=== Start GPU Monitoring ==="
+echo "6dd6716c84ab36897bdbfc7f88e04f4441c48c1ab7ecee88ce0b0e7d4685560c  ../dataset/pretrain_t2t_mini.jsonl" |
+    sha256sum -c -
 
 nvidia-smi \
-  --query-gpu=timestamp,memory.used,utilization.gpu,temperature.gpu,power.draw,clocks.sm \
-  --format=csv \
-  -l 10 > "$run/gpu.csv" &
+    --query-gpu=timestamp,memory.used,utilization.gpu,temperature.gpu,power.draw \
+    --format=csv \
+    -l 10 >>"$d/gpu.csv" 8>&- 9>&- &
 
-mon=$!
-
-trap 'kill "$mon" 2>/dev/null || true' EXIT
-
-echo "=== Start Training ==="
+gpu=$!
 
 "$py" -u train_pretrain.py \
-  --data_path "$data" \
-  --save_dir "$run" \
-  --save_weight "$name" \
-  --from_weight none \
-  --from_resume 0 \
-  --device cuda:0 \
-  --dtype bfloat16 \
-  --hidden_size 768 \
-  --num_hidden_layers 8 \
-  --use_moe 0 \
-  --epochs 1 \
-  --batch_size "$batch" \
-  --accumulation_steps "$acc" \
-  --max_seq_len "$seq" \
-  --learning_rate 5e-4 \
-  --num_workers 0 \
-  --use_compile 0 \
-  --log_interval "$log" \
-  --save_interval "$save" \
-  2>&1 | tee -a "$run/train.log"
+    --data_path ../dataset/pretrain_t2t_mini.jsonl \
+    --device cuda:0 \
+    --dtype bfloat16 \
+    --epochs 1 \
+    --hidden_size 768 \
+    --num_hidden_layers 8 \
+    --use_moe 0 \
+    --batch_size 4 \
+    --accumulation_steps 4 \
+    --max_seq_len 768 \
+    --learning_rate 5e-4 \
+    --num_workers 0 \
+    --use_compile 0 \
+    --from_weight none \
+    --from_resume "$resume" \
+    --save_dir ../out \
+    --save_weight "$name" \
+    --log_interval 100 \
+    --save_interval 4096
 
-echo "=== Training Process Finished ==="
+flock -u 9
 
-date
+bash "$dir/05-verify-pretrain.sh"
 
-ls -lh "$run"
+sha256sum "$w" "$ck" > "$d/SHA256SUMS"
+
+date -Is > "$d/DONE"
+
+echo "PRETRAIN PASS"

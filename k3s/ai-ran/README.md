@@ -2,7 +2,7 @@
 
 **Training status · December 16, 2026**
 
-Pretraining and SFT passed. DPO completion unconfirmed.
+Pretraining, both SFT rounds and DPO passed. GRPO started on December 16.
 
 - [Part I — Platform and Installation](#1-overview)
 - [Part II — Pretraining](#10-pretraining-dataset)
@@ -10,6 +10,7 @@ Pretraining and SFT passed. DPO completion unconfirmed.
 - [Part IV — Supervised Fine-Tuning](#26-supervised-fine-tuning)
 - [Part V — Direct Preference Optimization](#28-direct-preference-optimization)
 - [Part VI — Monitoring, Recovery and Results](#30-monitoring-and-recovery)
+- [Part VII — RLAIF and GRPO](#32-rlaif-data-and-reward-model)
 
 ---
 
@@ -36,7 +37,7 @@ The initial deployment uses a single NVIDIA GPU under WSL2.
 | Training method | Pretraining from scratch, two SFT rounds and DPO |
 | Training precision | BF16 |
 | Deployment mode | Native WSL2 |
-| Training status | Pretraining and SFT passed. DPO completion unconfirmed. |
+| Training status | Pretraining, both SFT rounds and DPO passed. GRPO started on December 16. |
 
 Upstream project
 
@@ -1148,7 +1149,7 @@ full pretraining experiment.
 
 ## 22. Future Work
 
-The original roadmap is retained below. Checked items have recorded results. DPO verification remains open.
+The original roadmap is retained below. Checked items have recorded results. See Section 29 for DPO validation.
 
 - [x] Final model weight verification.
 - [ ] Training loss and throughput analysis.
@@ -1179,18 +1180,15 @@ The original roadmap is retained below. Checked items have recorded results. DPO
 
 ### 24.1 Training Stages
 
-The Raspberry Pi holds the Git checkout. The ThinkPad P16v runs training on one RTX 2000 Ada GPU under Ubuntu WSL2. Keep corpora, weights, checkpoints, caches and logs on WSL. K3s integration and Docker Hub publication are future work.
-
-**Last recorded training evidence · December 16, 2026 (PST)**
-
-Pretraining and both SFT rounds passed. The last confirmed DPO log at 12:45 showed step 20/7,917 and loss 0.7501. Final DPO verification and comparison are pending in this record.
+Two SFT rounds followed pretraining. The second SFT export initialized
+the policy and reference models for DPO. GRPO used the verified DPO export.
 
 ```mermaid
 flowchart TD
   P[Pretrain] --> A[SFT 1] --> B[SFT 2]
   B -->|Policy and reference| D[DPO]
   F[Filtered pairs] -->|Train| D
-  F -->|Holdout| V[Preference evaluation pending]
+  F -->|Holdout| V[Held-out preference evaluation]
   D --> V
   B --> C[Chat comparison]
   D --> C
@@ -1198,48 +1196,19 @@ flowchart TD
 
 ### 24.2 Script Installation and Environment Checks
 
-Use these scripts to reproduce Parts I and II on a fresh host. Skip completed jobs. Run recovery scripts only after an interruption.
+See the [script guide](scripts/README.md) for execution order, arguments and recovery.
 
-Use a fresh workspace for replay. For an existing job, go to [Monitoring and Recovery](#30-monitoring-and-recovery). The scripts reserve fixed output names and reject existing runs.
+Run the examples from `k3s/ai-ran/scripts`.
+Parts I and II document the original deployment.
 
-On the **Pi**, copy the committed scripts once. Change the SSH destination for another training host. The destination directory must be new.
+The [source lock](../../third_party/sources.lock.json) pins MiniMind to
+`96de8920ad12d888fb5c1c8ab4a42065f4c2ed98`.
 
-```bash
-(
-  set -euo pipefail
-  cd "$HOME/Work/oai-5gc-pi-review"
-  git archive HEAD:k3s/ai-ran scripts |
-    ssh limx59@10.203.53.3 'mkdir "$HOME/minimind-tools" && tar -xf - -C "$HOME/minimind-tools"'
-)
-```
+The recorded environment used Python 3.11, PyTorch 2.6.0+cu126 and Transformers 4.57.6.
 
-For steps 01–04, see Parts I and II for the original setup, network and argument details. Run SSH wrappers from `k3s/ai-ran/scripts` on the Pi. For WSL commands, log in with `ssh limx59@10.203.53.3` and run `cd "$HOME/minimind-tools/scripts"`. Execute one row at a time and stop on failure.
+On a fresh host, run [01](scripts/01-install.sh) before [00a](scripts/00a-verify-source.sh).
 
-| Script | Command | What to check |
-|---|---|---|
-| [01-install.sh](scripts/01-install.sh) | `bash 01-install.sh` | Install the pinned source and training environment. Check CUDA and BF16 before launching. |
-
-The [source lock](../../third_party/sources.lock.json) pins MiniMind to `96de8920ad12d888fb5c1c8ab4a42065f4c2ed98`. The training profile targets Python 3.11, PyTorch 2.6.0+cu126, NumPy 1.26.4, Transformers 4.57.6, Datasets 3.6.0, PyArrow 20.0.0 and Jinja2 3.1.6.
-
-On WSL after installation, confirm the source revision, dependencies, available space and GPU before starting a full run.
-
-```bash
-(
-  set -euo pipefail
-  export PATH="$HOME/.local/bin:/usr/lib/wsl/lib:$PATH"
-  for tool in uv tmux curl nvidia-smi watch sha256sum; do command -v "$tool"; done
-  cd "$HOME/minimind"
-  test -f model/tokenizer.json
-  if [ -d .git ]; then
-    test "$(git rev-parse HEAD)" = 96de8920ad12d888fb5c1c8ab4a42065f4c2ed98
-  fi
-  py="$HOME/.venv-minimind-train/bin/python"
-  uv pip check --python "$py"
-  "$py" -c 'import torch, datasets, transformers, pyarrow, jinja2, numpy; print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0)); assert torch.cuda.is_bf16_supported()'
-  nvidia-smi
-  df -h "$HOME"
-)
-```
+Verify BF16 support with [01a](scripts/01a-environment-check.sh).
 
 ### 24.3 Pretraining Scripts
 
@@ -1259,10 +1228,9 @@ Pretraining finished on December 15, 2026 at 06:06:31 PST. The final logged loss
 
 ### 25.2 Weight and Checkpoint Verification
 
-Run steps **05–23 on WSL**. The numbered scripts reconstruct the training commands. Verify each stage before starting the next. After pretraining, [05](scripts/05-verify-pretrain.sh) checks the final step, optimizer count, 91 finite tensors and FP16 export against the checkpoint. A fresh export can have a different hash. The next stage accepts a locally verified parent with `DONE` and an absolute-path checksum entry. Preserve any existing manifest.
+Run steps **05–23 on the training host**. The numbered scripts reconstruct the training commands. Verify each stage before starting the next. After pretraining, [05](scripts/05-verify-pretrain.sh) checks the final step, optimizer count, 91 finite tensors and FP16 export against the checkpoint. A fresh export can have a different hash. The next stage accepts a locally verified parent with `DONE` and an absolute-path checksum entry. Preserve any existing manifest.
 
 ```bash
-cd "$HOME/minimind-tools/scripts"
 (
   set -euo pipefail
   bash 05-verify-pretrain.sh
@@ -1290,7 +1258,7 @@ cd "$HOME/minimind-tools/scripts"
 
 ### 26.1 Dataset, Smoke Test and Pilot
 
-Use `~/minimind-tools/scripts` in each WSL terminal. Smoke tests and pilots run in the foreground. Full jobs start in detached tmux sessions. Wait for each job to pass before using its export.
+Use `k3s/ai-ran/scripts` in each terminal. Smoke tests and pilots run in the foreground. Full jobs start in detached tmux sessions. Wait for each job to pass before using its export.
 
 | Script | Command | What to check |
 |---|---|---|
@@ -1316,7 +1284,7 @@ Use the completion checks in Section 27.1 after each round. Round 2 starts from 
 
 ### 27.1 Completion Checks for SFT and DPO
 
-Run this on WSL after the trainer exits. Set `job` to `sft_b4_01`, `sft_b4_02` or `dpo_b2_01` as appropriate. Confirm the final step in the log. A previous interrupted run reported exit code zero.
+Run this on the training host after the trainer exits. Set `job` to `sft_b4_01`, `sft_b4_02` or `dpo_b2_01` as appropriate. Confirm the final step in the log. A previous interrupted run reported exit code zero.
 
 ```bash
 (
@@ -1359,7 +1327,7 @@ The 512-pair pilot completed 128 optimizer updates in 66.54 seconds. The steady 
 
 Run [17-dpo-split.sh](scripts/17-dpo-split.sh) once. The recorded split excluded 21 identical answers, 467 overlength pairs and one known arithmetic error. Of 16677 valid pairs, 15834 went to training and 843 to validation. The 828 validation prompt groups had zero overlap with training or pilot prompts. Pilot selection can change the counts.
 
-Only `train.jsonl` feeds training. Save the printed directory and reuse it for steps 18, 19 and 20. After reconnecting, restore `data` to that absolute path. The original experiment used `~/minimind-runs/dpo_data_01_T2RJBRSI`.
+Only `train.jsonl` feeds training. Save the printed directory and reuse it for steps 18, 19, 20 and 21b. After reconnecting, restore `data` to that absolute path. The original experiment used `~/minimind-runs/dpo_data_01_T2RJBRSI`.
 
 ```bash
 unset data
@@ -1393,7 +1361,27 @@ Initialize the policy and reference from SFT 2. Use beta 0.15, learning rate 4e-
 
 The chat comparison is qualitative. Review factual errors, repetition, instruction following and truncation across the same questions. Held-out preference scoring requires a separate evaluation.
 
-The last available log showed step 20 of 7,917. Confirm completion before reporting a final loss or preference improvement.
+### 29.3 Held-out Results
+
+DPO finished on December 16 at 13:23 PST after 7,917 microbatches and 3,959 updates.
+
+The exported model and checkpoint passed verification.
+
+Run `./21b-dpo-heldout.sh "$data"` with the directory from Section 28.2.
+
+The script guide calls this same directory `$split`.
+
+| Metric | Recorded value |
+|---|---:|
+| Validation pairs / prompt groups | 843 / 828 |
+| Reference loss | 0.69314718 |
+| DPO loss | 0.68960186 |
+| Relative wins / ties / losses | 573 / 0 / 270 |
+| Mean reward margin | 0.00715761 |
+
+DPO increased the preference margin over SFT on 67.97% of pairs.
+
+Answer accuracy requires a separate evaluation.
 
 ---
 
@@ -1403,14 +1391,14 @@ The last available log showed step 20 of 7,917. Confirm completion before report
 
 ### 30.1 Independent Monitoring
 
-Open a separate WSL terminal and change to `~/minimind-tools/scripts`. Ctrl+C stops the monitor in this terminal. Inside the trainer pane, use the default tmux detach sequence Ctrl+B then D.
+Open a separate terminal and change to `k3s/ai-ran/scripts`. Ctrl+C stops the monitor in this terminal. Inside the trainer pane, use the default tmux detach sequence Ctrl+B then D.
 
 | Script | Command | What to check |
 |---|---|---|
 | [22-watch-gpu.sh](scripts/22-watch-gpu.sh) | `bash 22-watch-gpu.sh` | Watch GPU temperature, utilization, memory and power every two seconds. |
 | [23-follow-log.sh](scripts/23-follow-log.sh) | `bash 23-follow-log.sh dpo_b2_01` | Follow the log. Substitute `full_b4_01`, `sft_b4_01` or `sft_b4_02` for other jobs. |
 
-Run files live in `~/minimind-runs/JOB`. Inspect `train.log`, `gpu.csv` and the printed launcher log if the session exits early. WSL stores exports in `~/minimind/out/PREFIX_768.pth` and optimizer checkpoints in `~/minimind/checkpoints/PREFIX_768_resume.pth`.
+Run files live in `~/minimind-runs/JOB`. Inspect `train.log`, `gpu.csv` and the printed launcher log if the session exits early. The training host stores exports in `~/minimind/out/PREFIX_768.pth` and optimizer checkpoints in `~/minimind/checkpoints/PREFIX_768_resume.pth`.
 
 | Job | tmux session | Export prefix | Checkpoint interval |
 |---|---|---|---:|
@@ -1418,8 +1406,9 @@ Run files live in `~/minimind-runs/JOB`. Inspect `train.log`, `gpu.csv` and the 
 | `sft_b4_01` | `mm-sft-b4-01` | `sft_p16v_b4_01` | 4096 |
 | `sft_b4_02` | `mm-sft-b4-02` | `sft_p16v_b4_02` | 4096 |
 | `dpo_b2_01` | `mm-dpo-b2-01` | `dpo_p16v_b2_01` | 512 |
+| `grpo_b1_01` | `mm-grpo-b1-01` | `grpo_p16v_b1_01` | 256 |
 
-For an existing training host, this read-only check also works before installing the replay scripts on WSL. Change `job` for another stage.
+Set `job` to the run you want to inspect.
 
 ```bash
 (
@@ -1427,7 +1416,7 @@ For an existing training host, this read-only check also works before installing
   cd "$HOME/minimind-runs/$job" || exit 1
   date
   tmux ls || true
-  pgrep -af '[t]rain_(pretrain|full_sft|dpo)[.]py' || true
+  pgrep -af '[t]rain_(pretrain|full_sft|dpo|grpo)[.]py' || true
   tail -n 15 train.log
   tail -n 3 gpu.csv
   for f in exit.code DONE; do
@@ -1461,7 +1450,7 @@ Each stage uses one epoch, BF16, a dense 8-layer model with hidden size 768 and 
 | `full_b4_01` | 4 × 4 | 768 | 5e-4 | 317560 / 79390 | Passed Dec 15, 06:06 |
 | `sft_b4_01` · seed 42 | 4 × 4 | 768 | 1e-5 | 226430 / 56608 | Resumed at 24576, passed Dec 15, 20:56 |
 | `sft_b4_02` · seed 43 | 4 × 4 | 768 | 5e-6 | 226430 / 56608 | Resumed at 45056, passed Dec 16, 09:02 |
-| `dpo_b2_01` · beta 0.15 | 2 × 2 | 1024 | 4e-8 | 7917 / 3959 planned | Started Dec 16, 12:45 |
+| `dpo_b2_01` · beta 0.15 | 2 × 2 | 1024 | 4e-8 | 7917 / 3959 | Passed Dec 16, 13:23 |
 
 ### 31.2 Export Checksums
 
@@ -1472,10 +1461,69 @@ These SHA-256 digests identify the recorded weights. Independent runs can produc
 | Pretraining | `b6f966d06d3d03e5c4291ca521f2bef76e5facf4d3f063e1d49e1d5b7d000851` |
 | SFT 1 | `c5c6854e4e56080620bf0d0beabb4e115e2434fa11eb39e130e67199304ddec0` |
 | SFT 2 | `cef5adbaec120d042599058fc309945f6d23c8cf3626b60fe13268e359b5eb36` |
+| DPO | `33bd21c127388d32bc20c2071c9055d0d64a68b1bebfcc2e2d4a5dbb87249cc8` |
 
 ### 31.3 Artifact Storage
 
 Keep datasets, model exports, optimizer checkpoints and logs on the training host. The [original pretraining guide](PRETRAIN-20261214.md) remains available for comparison.
+
+---
+
+**Part VII — RLAIF and GRPO**
+
+## 32. RLAIF Data and Reward Model
+
+Scripts 24a–24d checked 19,502 conversations. Two had empty user prompts and four
+had consecutive assistant turns at the end. Filtering left 19,496 prompts.
+Only 32 exceeded the 768-token input limit.
+
+Scripts 24e and 24f prepared InternLM2-1.8B-Reward and tested four answer pairs.
+
+The preferred answer scored higher in all four cases.
+The arithmetic margin was only 0.0322.
+
+---
+
+## 33. GRPO Pilot Results
+
+After a four-prompt smoke test, each pilot started from the DPO export and sampled
+two responses for each of the same 64 prompts.
+
+| Token cap | Reached cap without EOS | Seconds per prompt | Peak allocated MiB |
+|---:|---:|---:|---:|
+| 128 | 47/128 (36.72%) | 1.526 | 5,306 |
+| 256 | 33/128 (25.78%) | 2.089 | 5,417 |
+| 512 | 10/128 (7.81%) | 2.800 | 5,677 |
+
+The full run used 256 tokens to balance generation time and truncation.
+
+In the 512-token pilot, 72.39% of four-grams in positions 385–512 were repeats.
+
+These figures come from the original pilots. Script 24k checks sample consistency
+and displays recent length statistics.
+
+---
+
+## 34. GRPO Training and Monitoring
+
+[25](scripts/25-grpo-split.sh) requires the trial datasets from 24g–24j.
+
+The recorded split contained 18,521 training and 975 validation prompts.
+Validation shared no prompt groups with training or the trials.
+
+[26](scripts/26-grpo-b1-01.sh) starts a new run in `mm-grpo-b1-01`.
+
+It uses BF16, batch size 1, two responses per prompt, learning rate 3e-7,
+beta 0.1 and checkpoints every 256 steps.
+
+[27](scripts/27-monitor-grpo-b1-01.sh) monitors `grpo_b1_01`.
+
+The December 16, 20:25 PST snapshot showed step 60 of 18,521.
+
+Completion remains unverified. Check the final step, `DONE`, zero exit code and
+artifact checksums before reporting success.
+
+Script 26 cannot resume an interrupted job.
 
 ---
 
@@ -1485,4 +1533,4 @@ Last updated: 2026-12-16
 
 Deployment platform: ThinkPad P16v WSL2
 
-Training status: Pretraining and SFT passed. DPO completion unconfirmed.
+Training status: Pretraining, both SFT rounds and DPO passed. GRPO started on December 16.

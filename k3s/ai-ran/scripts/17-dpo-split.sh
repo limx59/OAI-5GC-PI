@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export PATH="$HOME/.local/bin:/usr/lib/wsl/lib:$PATH"
+umask 077
+export PATH="$HOME/.local/bin:$PATH"
+unset PYTHONOPTIMIZE
 exec "$HOME/.venv-minimind-train/bin/python" -u - "$@" <<'PY'
 
 from pathlib import Path
@@ -121,8 +123,8 @@ def save(path,ids):
 pilots=set()
 
 for new,old,n in [
-    ("dpo_smoke32","dpo_smoke32_gBIEJo4V",32),
-    ("dpo_pilot512","dpo_pilot512_PHZHGwGy",512)
+    ("dpo_smoke32","dpo_smoke32",32),
+    ("dpo_pilot512","dpo_pilot512",512)
 ]:
     folder=runs/old if (runs/old/"data.jsonl").exists() else runs/new
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export PATH="$HOME/.local/bin:/usr/lib/wsl/lib:$PATH"
+umask 077
+export PATH="$HOME/.local/bin:$PATH"
+unset PYTHONOPTIMIZE
 exec "$HOME/.venv-minimind-train/bin/python" -u - "$@" <<'PY'
 
 from pathlib import Path

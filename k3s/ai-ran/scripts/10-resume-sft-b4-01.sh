@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export PATH="$HOME/.local/bin:/usr/lib/wsl/lib:$PATH"
+umask 077
+export PATH="$HOME/.local/bin:$PATH"
+unset PYTHONOPTIMIZE
 session=mm-sft-b4-01
 
 if [[ "${1:-}" != --worker ]]; then
