@@ -1,164 +1,1395 @@
 # MiniMind training on P16v WSL2
 
-See [the original pretraining guide](PRETRAIN-20261214.md) for the installation,
-datasets, benchmarks and the original 01–04 scripts. Its progress figures
-are historical. The new scripts reconstruct the recorded commands.
+The Raspberry Pi holds the Git checkout. The ThinkPad P16v runs training on one RTX 2000 Ada GPU under Ubuntu WSL2. Keep corpora, weights, checkpoints, caches and logs on WSL. K3s integration and Docker Hub publication are future work.
 
-## Architecture
+**Last recorded training evidence · December 16, 2026 (PST)**
+
+Pretraining and both SFT rounds passed. The last confirmed DPO log at 12:45 showed step 20/7,917 and loss 0.7501. Final DPO verification and comparison are pending in this record.
 
 ```mermaid
 flowchart TD
-    Pi["Raspberry Pi · Git"] -->|"SSH"| W["P16v WSL2 · RTX 2000 Ada"]
-    W --> P["Pretrain"]
-    P --> A["SFT 1"]
-    A --> B["SFT 2"]
-    B -->|"Policy and reference"| D["DPO"]
-    F["Preference pairs"] -->|"Train"| D
-    F -->|"Holdout"| V["Validation pending"]
-    D --> V
+  P[Pretrain] --> A[SFT 1] --> B[SFT 2]
+  B -->|Policy and reference| D[DPO]
+  F[Filtered pairs] -->|Train| D
+  F -->|Holdout| V[Preference evaluation pending]
+  D --> V
+  B --> C[Chat comparison]
+  D --> C
 ```
 
-## Setup
+## Recorded runs
 
-The recorded checkout used commit 96de892, Python 3.11, torch 2.6.0+cu126,
-BF16, 8 layers, hidden size 768, 63,912,192 parameters and one GPU.
+Each stage uses one epoch, BF16, a dense 8-layer model with hidden size 768 and 63,912,192 parameters. Updates include the last partial accumulation window.
 
-Use ~/minimind on WSL, ~/.venv-minimind-train and ~/minimind-runs.
+| Run | Batch × accumulation | Tokens | Initial LR | Microbatches / updates | Observed result (PST) |
+|---|---|---:|---:|---:|---|
+| `full_b4_01` | 4 × 4 | 768 | 5e-4 | 317560 / 79390 | Passed Dec 15, 06:06 |
+| `sft_b4_01` · seed 42 | 4 × 4 | 768 | 1e-5 | 226430 / 56608 | Resumed at 24576, passed Dec 15, 20:56 |
+| `sft_b4_02` · seed 43 | 4 × 4 | 768 | 5e-6 | 226430 / 56608 | Resumed at 45056, passed Dec 16, 09:02 |
+| `dpo_b2_01` · beta 0.15 | 2 × 2 | 1024 | 4e-8 | 7917 / 3959 planned | Started Dec 16, 12:45 |
 
-To install the scripts on a fresh WSL host, run this on the Pi.
+## Prepare the workspace
+
+Use a fresh workspace for replay. For an existing job, go to [Monitoring and recovery](#monitoring-and-recovery). The scripts reserve fixed output names and reject existing runs.
+
+On the **Pi**, copy the committed scripts once. Change the SSH destination for another training host. The destination directory must be new.
 
 ```bash
-cd "$HOME/Work/oai-5gc-pi-review"
-git archive HEAD:k3s/ai-ran scripts |
-  ssh limx59@10.203.53.3 'mkdir "$HOME/minimind-tools" && tar -xf - -C "$HOME/minimind-tools"'
+(
+  set -euo pipefail
+  cd "$HOME/Work/oai-5gc-pi-review"
+  git archive HEAD:k3s/ai-ran scripts |
+    ssh limx59@10.203.53.3 'mkdir "$HOME/minimind-tools" && tar -xf - -C "$HOME/minimind-tools"'
+)
 ```
 
-## Training records
+For steps 01–04, expand the [pretraining appendix](#pretraining-appendix) for the original setup, network and argument details. Run SSH wrappers from `k3s/ai-ran/scripts` on the Pi. For WSL commands, log in with `ssh limx59@10.203.53.3` and run `cd "$HOME/minimind-tools/scripts"`. Execute one row at a time and stop on failure.
 
-| Stage | Batch × accumulation | Length | LR | Microbatches / updates |
-|---|---|---:|---:|---:|
-| Pretrain | 4 × 4 | 768 | 5e-4 | 317560 / 79390 |
-| SFT 1 · seed 42 | 4 × 4 | 768 | 1e-5 | 226430 / 56608 |
-| SFT 2 · seed 43 | 4 × 4 | 768 | 5e-6 | 226430 / 56608 |
-| DPO · beta 0.15 | 2 × 2 | 1024 | 4e-8 | 7917 / 3959 planned |
+| Script | Command | What to check |
+|---|---|---|
+| [01-install.sh](scripts/01-install.sh) | `bash 01-install.sh` | Install the pinned source and training environment. Check CUDA and BF16 before launching. |
 
-Pretraining completed on December 15, 2026 at 06:06 PST.
+The [source lock](../../third_party/sources.lock.json) pins MiniMind to `96de8920ad12d888fb5c1c8ab4a42065f4c2ed98`. The training profile targets Python 3.11, PyTorch 2.6.0+cu126, NumPy 1.26.4, Transformers 4.57.6, Datasets 3.6.0, PyArrow 20.0.0 and Jinja2 3.1.6.
 
-SFT 1 finished at 20:56 after recovery from step 24576.
+On WSL after installation, confirm the source revision, dependencies, available space and GPU before starting a full run.
 
-SFT 2 used the first export with a new optimizer and finished on
-December 16 at 09:02 after recovery from step 45056.
+```bash
+(
+  set -euo pipefail
+  export PATH="$HOME/.local/bin:/usr/lib/wsl/lib:$PATH"
+  for tool in uv tmux curl nvidia-smi watch sha256sum; do command -v "$tool"; done
+  cd "$HOME/minimind"
+  test -f model/tokenizer.json
+  if [ -d .git ]; then
+    test "$(git rev-parse HEAD)" = 96de8920ad12d888fb5c1c8ab4a42065f4c2ed98
+  fi
+  py="$HOME/.venv-minimind-train/bin/python"
+  uv pip check --python "$py"
+  "$py" -c 'import torch, datasets, transformers, pyarrow, jinja2, numpy; print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0)); assert torch.cuda.is_bf16_supported()'
+  nvidia-smi
+  df -h "$HOME"
+)
+```
 
-Full DPO reached 20/7917 at the last recorded check.
-The first DPO log showed loss 0.7501.
-Completion remains unconfirmed.
+## Launch and monitor pretraining
 
-## Replay on WSL
+| Script | Command | What to check |
+|---|---|---|
+| [02-dataset.sh](scripts/02-dataset.sh) | `bash 02-dataset.sh` | Verify `pretrain_t2t_mini.jsonl` in `~/minimind/dataset`. |
+| [03-pretrain.sh](scripts/03-pretrain.sh) | `bash 03-pretrain.sh` | Start `full_b4_01` once. Check that the step counter advances. |
+| [04-monitor.sh](scripts/04-monitor.sh) | `bash 04-monitor.sh` | Monitor separately until step 317560, `PRETRAIN PASS` and `DONE`. |
 
-Use a clean training workspace. Run the commands separately.
+## Verify pretraining
 
-Short tests stay in the foreground. Full runs start in detached tmux.
-Wait for DONE and exit.code 0 before continuing.
-
-Check train.log, gpu.csv and SHA256SUMS under the job folder.
-
-Outputs use out/PREFIX_768.pth and checkpoints/PREFIX_768_resume.pth
-under ~/minimind.
-
-### Pretraining verification and SFT round 1
+Run steps **05–23 on WSL**. The numbered scripts reconstruct the training commands. Verify each stage before starting the next. After pretraining, [05](scripts/05-verify-pretrain.sh) checks the final step, optimizer count, 91 finite tensors and FP16 export against the checkpoint. A fresh export can have a different hash. The next stage accepts a locally verified parent with `DONE` and an absolute-path checksum entry. Preserve any existing manifest.
 
 ```bash
 cd "$HOME/minimind-tools/scripts"
-bash 05-verify-pretrain.sh
-bash 06-sft-dataset.sh
-bash 07-sft-smoke32.sh
-bash 08-sft-pilot512.sh
-bash 09-sft-b4-01.sh
+(
+  set -euo pipefail
+  bash 05-verify-pretrain.sh
+  d="$HOME/minimind-runs/full_b4_01"
+  w="$HOME/minimind/out/pretrain_p16v_b4_01_768.pth"
+  c="$HOME/minimind/checkpoints/pretrain_p16v_b4_01_768_resume.pth"
+  test -f "$d/DONE"
+  cd "$d"
+  if [ ! -e SHA256SUMS ] && [ ! -L SHA256SUMS ]; then
+    tmp=$(mktemp .sums.XXXXXXXX)
+    trap 'rm -f -- "$tmp"' EXIT
+    sha256sum "$w" "$c" > "$tmp"
+    ln "$tmp" SHA256SUMS
+  fi
+  sha256sum -c SHA256SUMS
+  grep -Fx -- "$(sha256sum "$w")" SHA256SUMS
+)
 ```
 
-Both full SFT stages use 905718 conversations and save every 4096 steps.
+## Supervised fine-tuning
 
-### SFT round 2
+Use `~/minimind-tools/scripts` in each WSL terminal. Smoke tests and pilots run in the foreground. Full jobs start in detached tmux sessions. Wait for each job to pass before using its export.
 
-After sft_b4_01 completes, start the second round.
+| Script | Command | What to check |
+|---|---|---|
+| [06-sft-dataset.sh](scripts/06-sft-dataset.sh) | `bash 06-sft-dataset.sh` | Download or verify `sft_t2t_mini.jsonl`. Expect 905718 conversations. |
+| [07-sft-smoke32.sh](scripts/07-sft-smoke32.sh) | `bash 07-sft-smoke32.sh` | Train on 32 examples. Expect 8 microbatches and 2 updates. |
+| [08-sft-pilot512.sh](scripts/08-sft-pilot512.sh) | `bash 08-sft-pilot512.sh` | Benchmark 512 examples. Expect 128 microbatches and 32 updates. |
+| [09-sft-b4-01.sh](scripts/09-sft-b4-01.sh) | `bash 09-sft-b4-01.sh` | Start round 1 from the verified pretraining export. Check `sft_b4_01` below. |
+| [11-sft-b4-02.sh](scripts/11-sft-b4-02.sh) | `bash 11-sft-b4-02.sh` | After round 1 passes, start round 2 from its weights with a new optimizer. Check `sft_b4_02`. |
+| [13-compare-sft.sh](scripts/13-compare-sft.sh) | `bash 13-compare-sft.sh` | After round 2 passes, compare both SFT exports on 15 fixed prompts. |
+
+### Verify each full SFT or DPO job
+
+Run this on WSL after the trainer exits. Set `job` to `sft_b4_01`, `sft_b4_02` or `dpo_b2_01` as appropriate. Confirm the final step in the log. A previous interrupted run reported exit code zero.
 
 ```bash
-bash 11-sft-b4-02.sh
+(
+  set -euo pipefail
+  job=sft_b4_01
+  cd "$HOME/minimind-runs/$job"
+  tail -n 15 train.log
+  test -s DONE
+  test "$(cat exit.code)" = 0
+  sha256sum -c SHA256SUMS
+)
 ```
 
-### SFT comparison and DPO preparation
+## Direct preference optimization
 
-After sft_b4_02 completes, compare both exports and prepare DPO.
+| Script | Command | What to check |
+|---|---|---|
+| [14-dpo-dataset.sh](scripts/14-dpo-dataset.sh) | `bash 14-dpo-dataset.sh` | Download or verify `dpo.jsonl`. Expect 17166 preference pairs. |
+| [15-dpo-smoke32.sh](scripts/15-dpo-smoke32.sh) | `bash 15-dpo-smoke32.sh` | Check 32 pairs using the second SFT export. Expect 8 updates. |
+| [16-dpo-pilot512.sh](scripts/16-dpo-pilot512.sh) | `bash 16-dpo-pilot512.sh` | Benchmark 512 pairs. Expect 128 updates. Retain both pilot subsets. |
+
+Run [17-dpo-split.sh](scripts/17-dpo-split.sh) once. The recorded split excluded 21 identical answers, 467 overlength pairs and one known arithmetic error. Of 16677 valid pairs, 15834 went to training and 843 to validation. The 828 validation prompt groups had zero overlap with training or pilot prompts. Pilot selection can change the counts.
+
+Only `train.jsonl` feeds training. Save the printed directory and reuse it for steps 18, 19 and 20. After reconnecting, restore `data` to that absolute path. The original experiment used `~/minimind-runs/dpo_data_01_T2RJBRSI`.
 
 ```bash
-bash 13-compare-sft.sh
-bash 14-dpo-dataset.sh
-bash 15-dpo-smoke32.sh
-bash 16-dpo-pilot512.sh
-bash 17-dpo-split.sh
+unset data
+if report=$(bash 17-dpo-split.sh); then
+  printf '%s\n' "$report"
+  split=$(printf '%s\n' "$report" | awk '$1=="Train" && $5=="Directory" {print $6}')
+  if [[ "$split" == "$HOME"/minimind-runs/dpo_data_01_* ]] && (cd "$split" && sha256sum -c SHA256SUMS); then
+    data="$split"
+    printf 'data=%q\n' "$data"
+  fi
+fi
 ```
 
-Of 17166 pairs, 21 had identical answers, 467 exceeded the token limit
-and one had a known math error.
+Continue only when the command prints `data=...` and each checksum passes.
 
-The historical split used 15834 training and 843 validation pairs,
-with zero overlapping prompt groups.
+| Script | Command | What to check |
+|---|---|---|
+| [18-dpo-b2-01.sh](scripts/18-dpo-b2-01.sh) | `bash 18-dpo-b2-01.sh "$data"` | Start DPO from SFT 2. Check `dpo_b2_01` using the full job checks above. |
+| [20-verify-dpo.sh](scripts/20-verify-dpo.sh) | `bash 20-verify-dpo.sh "$data"` | After completion, verify the split, final step, optimizer state and exported weights. |
+| [21-compare-dpo.sh](scripts/21-compare-dpo.sh) | `bash 21-compare-dpo.sh` | Compare SFT 2 and DPO using greedy FP16 decoding, thinking disabled, up to 128 new tokens. |
 
-New pilot selections may change the split.
+The chat comparison is qualitative. Review factual errors, repetition, instruction following and truncation across the same questions. Held-out preference scoring requires a separate evaluation.
 
-### Full DPO training
+## Monitoring and recovery
 
-Use the absolute directory printed by script 17.
-The example below uses the original split.
+Open a separate WSL terminal and change to `~/minimind-tools/scripts`. Ctrl+C stops the monitor in this terminal. Inside the trainer pane, use the default tmux detach sequence Ctrl+B then D.
 
-DPO saves every 512 steps.
+| Script | Command | What to check |
+|---|---|---|
+| [22-watch-gpu.sh](scripts/22-watch-gpu.sh) | `bash 22-watch-gpu.sh` | Watch GPU temperature, utilization, memory and power every two seconds. |
+| [23-follow-log.sh](scripts/23-follow-log.sh) | `bash 23-follow-log.sh dpo_b2_01` | Follow the log. Substitute `full_b4_01`, `sft_b4_01` or `sft_b4_02` for other jobs. |
+
+Run files live in `~/minimind-runs/JOB`. Inspect `train.log`, `gpu.csv` and the printed launcher log if the session exits early. WSL stores exports in `~/minimind/out/PREFIX_768.pth` and optimizer checkpoints in `~/minimind/checkpoints/PREFIX_768_resume.pth`.
+
+| Job | tmux session | Export prefix | Checkpoint interval |
+|---|---|---|---:|
+| `full_b4_01` | `mm-b4-01` | `pretrain_p16v_b4_01` | 4096 |
+| `sft_b4_01` | `mm-sft-b4-01` | `sft_p16v_b4_01` | 4096 |
+| `sft_b4_02` | `mm-sft-b4-02` | `sft_p16v_b4_02` | 4096 |
+| `dpo_b2_01` | `mm-dpo-b2-01` | `dpo_p16v_b2_01` | 512 |
+
+For an existing training host, this read-only check also works before installing the replay scripts on WSL. Change `job` for another stage.
 
 ```bash
-data="$HOME/minimind-runs/dpo_data_01_T2RJBRSI"
-bash 18-dpo-b2-01.sh "$data"
+(
+  job=dpo_b2_01
+  cd "$HOME/minimind-runs/$job" || exit 1
+  date
+  tmux ls || true
+  pgrep -af '[t]rain_(pretrain|full_sft|dpo)[.]py' || true
+  tail -n 15 train.log
+  tail -n 3 gpu.csv
+  for f in exit.code DONE; do
+    if [ -f "$f" ]; then echo "$f"; cat "$f"; fi
+  done
+)
 ```
 
-### Final DPO verification and comparison
+**Recovery only.** A host reboot ends tmux. Confirm the trainer stopped, `DONE` is absent and the original `settings.json` exists. Choose exactly one matching command. For historical runs without that file, use their original recovery procedure. Preserve the same inputs and trainer.
 
-Only after DPO completes, verify the final checkpoint and compare chat
-outputs on 15 fixed questions.
+| Script | Command | What to check |
+|---|---|---|
+| [10-resume-sft-b4-01.sh](scripts/10-resume-sft-b4-01.sh) | `bash 10-resume-sft-b4-01.sh` | Resume SFT 1 in `mm-sft-b4-01`. |
+| [12-resume-sft-b4-02.sh](scripts/12-resume-sft-b4-02.sh) | `bash 12-resume-sft-b4-02.sh` | Resume SFT 2 in `mm-sft-b4-02`. |
+| [19-resume-dpo-b2-01.sh](scripts/19-resume-dpo-b2-01.sh) | `bash 19-resume-dpo-b2-01.sh "$data"` | Resume DPO in `mm-dpo-b2-01` using the original split. |
 
-Greedy decoding uses up to 128 tokens.
-Held-out preference scoring remains a separate evaluation.
+The recovery scripts check the saved step and optimizer, then back up the checkpoint and available run files before resuming. The table gives intervals in microbatches. Work since the checkpoint is recomputed. Random preprocessing can change after recovery.
+
+## Recorded export hashes
+
+These SHA-256 digests identify the recorded weights. Independent runs can produce different values. Verify fresh outputs against their own manifests.
+
+| Export | SHA-256 |
+|---|---|
+| Pretraining | `b6f966d06d3d03e5c4291ca521f2bef76e5facf4d3f063e1d49e1d5b7d000851` |
+| SFT 1 | `c5c6854e4e56080620bf0d0beabb4e115e2434fa11eb39e130e67199304ddec0` |
+| SFT 2 | `cef5adbaec120d042599058fc309945f6d23c8cf3626b60fe13268e359b5eb36` |
+
+## Pretraining appendix
+
+<details>
+<summary>December 14, 2026 installation, dataset, benchmark and pretraining notes</summary>
+
+The [original guide](PRETRAIN-20261214.md) is preserved. Progress reports below describe the December 14 session. Use the recorded runs above for later results.
+
+# AI-RAN — MiniMind Training Platform
+
+## 1. Overview
+
+This document describes the installation, configuration and initial
+pretraining of MiniMind on the ThinkPad P16v GPU computing node.
+
+The objective is to establish a lightweight Large Language Model (LLM)
+training environment for future AI-RAN research, model experimentation,
+inference and integration with the existing OAI and K3s infrastructure.
+
+The initial deployment uses a single NVIDIA GPU under WSL2.
+
+| Item | Description |
+|---|---|
+| Deployment date | 2026-12-14 |
+| Project | MiniMind |
+| Training node | p16v-wsl |
+| Management node | Raspberry Pi 5 |
+| Model architecture | MiniMind Dense |
+| Model parameters | 63.91M |
+| Training method | Pretraining from scratch |
+| Training precision | BF16 |
+| Deployment mode | Native WSL2 |
+| Training status | IN PROGRESS |
+
+Upstream project
+
+https://github.com/jingyaogong/minimind
+
+---
+
+## 2. System Architecture
+
+### 2.1 Physical and Logical Architecture
+
+```mermaid
+flowchart TD
+    subgraph Management["Management Layer"]
+        RPI["Raspberry Pi 5 · 10.203.53.1"]
+        SSH["SSH Terminal"]
+        RPI --> SSH
+    end
+
+    subgraph Network["Network Layer"]
+        WG["WireGuard VPN"]
+    end
+
+    subgraph Compute["ThinkPad P16v"]
+        WIN["Windows Host"]
+        WSL["Ubuntu 26.04 WSL2 · 10.203.53.3"]
+        TMUX["tmux session mm-b4-01"]
+        ENV["Python 3.11 Virtual Environment"]
+        TORCH["PyTorch 2.6.0 CUDA 12.6"]
+        MODEL["MiniMind 63.91M"]
+        GPU["NVIDIA RTX 2000 Ada 8GB"]
+
+        WIN --> WSL
+        WSL --> TMUX
+        TMUX --> ENV
+        ENV --> TORCH
+        TORCH --> MODEL
+        MODEL --> GPU
+    end
+
+    subgraph Storage["Training Storage"]
+        DATA["Pretraining Dataset"]
+        CKPT["Training Checkpoints"]
+        WEIGHT["Model Weights"]
+        LOG["Training and GPU Logs"]
+    end
+
+    SSH --> WG
+    WG --> WSL
+    DATA --> MODEL
+    MODEL --> CKPT
+    MODEL --> WEIGHT
+    MODEL --> LOG
+```
+
+### 2.2 Deployment Design
+
+The Raspberry Pi acts as the remote management terminal.
+
+The ThinkPad P16v provides GPU computing resources through WSL2.
+Training runs directly inside the Linux environment using PyTorch
+and CUDA.
+
+The P16v is also a member of the existing K3s cluster. The current
+MiniMind training process runs independently of Kubernetes scheduling.
+
+| Component | Responsibility |
+|---|---|
+| Raspberry Pi 5 | Remote management and monitoring |
+| WireGuard | Private network connectivity |
+| Windows | Physical GPU and NVIDIA driver |
+| WSL2 | Linux computing environment |
+| uv | Python environment management |
+| PyTorch | Deep learning framework |
+| CUDA | GPU acceleration |
+| MiniMind | Language model training |
+| tmux | Persistent terminal session |
+| NVIDIA-SMI | GPU monitoring |
+
+---
+
+## 3. Hardware and Software Environment
+
+### 3.1 Hardware Configuration
+
+| Component | Specification |
+|---|---|
+| Computer | ThinkPad P16v |
+| Logical CPU cores | 20 |
+| System memory | 31 GiB |
+| Swap | 8 GiB |
+| WSL disk capacity | 251 GB |
+| Initial available disk | 234 GB |
+| GPU | NVIDIA RTX 2000 Ada Generation Laptop GPU |
+| GPU memory | 8188 MiB |
+| GPU compute capability | 8.9 |
+| GPU power limit | 35 W |
+| BF16 support | Yes |
+
+### 3.2 Software Configuration
+
+| Software | Version |
+|---|---|
+| Operating system | Ubuntu 26.04.1 LTS |
+| WSL kernel | 6.18.33.2-microsoft-standard-WSL2 |
+| NVIDIA driver | 596.58 |
+| NVIDIA-SMI | 595.78 |
+| Driver CUDA capability | 13.2 |
+| PyTorch CUDA runtime | 12.6 |
+| System Python | 3.14.4 |
+| Training Python | 3.11.18 |
+| uv | 0.13.13 |
+| PyTorch | 2.6.0+cu126 |
+| NumPy | 1.26.4 |
+| Transformers | 4.57.6 |
+| Datasets | 3.6.0 |
+| PyArrow | 20.0.0 |
+| Jinja2 | 3.1.6 |
+
+---
+
+## 4. Remote Access and Environment Inspection
+
+Connect to the GPU computing node from the Raspberry Pi.
 
 ```bash
-bash 20-verify-dpo.sh "$data" && bash 21-compare-dpo.sh
+ssh limx59@10.203.53.3
 ```
 
-## Recovery
-
-Choose only the matching recovery command after a confirmed interruption.
-
-These require settings.json from the new launcher, consistent inputs and
-a valid checkpoint. Older historical jobs retain their original recovery
-procedure.
-
-Each recovery backs up the checkpoint before resuming.
+Check the operating system, CPU, memory and disk resources.
 
 ```bash
-bash 10-resume-sft-b4-01.sh
-bash 12-resume-sft-b4-02.sh
-bash 19-resume-dpo-b2-01.sh "$data"
+hostname
+uname -r
+cat /etc/os-release
+nproc
+free -h
+df -h "$HOME"
 ```
 
-## Monitoring
-
-Monitor independently. Ctrl+C in a monitor exits that monitor.
-
-Do not interrupt the trainer pane. A reboot stops tmux.
+Check GPU availability.
 
 ```bash
-bash 22-watch-gpu.sh
-bash 23-follow-log.sh dpo_b2_01
+/usr/lib/wsl/lib/nvidia-smi
 ```
 
-## Artifact management
+Check Python and uv.
 
-Keep models, corpora, checkpoints and logs on WSL.
+```bash
+python3 --version
+"$HOME/.local/bin/uv" --version
+```
 
-K3s integration and Docker Hub publication are future work.
+The initial inspection confirmed that GPU acceleration was available
+inside WSL2.
+
+---
+
+## 5. MiniMind Source Code
+
+The MiniMind repository was already available on the P16v node before
+the training environment was configured.
+
+### 5.1 Repository Information
+
+| Item | Value |
+|---|---|
+| Repository | jingyaogong/minimind |
+| Local directory | ~/minimind |
+| Git revision | 96de892 |
+| Commit | Merge pull request #960 |
+| Change | fix/warmup-one-based-steps |
+
+Verify the existing repository.
+
+```bash
+git -C "$HOME/minimind" log -1 --oneline
+```
+
+Expected output.
+
+```text
+96de892 Merge pull request #960 from kustcl/fix/warmup-one-based-steps
+```
+
+For a new installation, the same revision can be obtained using
+the following commands.
+
+```bash
+cd "$HOME"
+
+git clone https://github.com/jingyaogong/minimind.git
+
+cd minimind
+
+git checkout --detach 96de892
+```
+
+### 5.2 Working Directories
+
+| Directory | Purpose |
+|---|---|
+| ~/minimind | MiniMind source code |
+| ~/minimind/model | Model definition and tokenizer |
+| ~/minimind/trainer | Training scripts |
+| ~/minimind/dataset | Training datasets |
+| ~/minimind/out | Model weights |
+| ~/minimind/checkpoints | Training checkpoints |
+| ~/minimind-runs | Experiment results |
+| ~/minimind-runs/logs | Installation logs |
+| ~/.venv-minimind-train | Training environment |
+| ~/.venv-minimind-vllm | Separate inference environment |
+
+---
+
+## 6. Python Training Environment
+
+A dedicated Python virtual environment was created to isolate
+the training dependencies from the existing vLLM environment.
+
+### 6.1 Create the Virtual Environment
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+
+venv="$HOME/.venv-minimind-train"
+
+uv venv --no-project --python 3.11 "$venv"
+
+printf "p16v-train-v1\n" > "$venv/.p16v-train"
+
+"$venv/bin/python" --version
+
+cat "$venv/pyvenv.cfg"
+```
+
+Validation result.
+
+```text
+Python 3.11.18
+Virtual environment creation: PASS
+```
+
+### 6.2 Create the Experiment Directory
+
+```bash
+mkdir -p "$HOME/minimind-runs/logs"
+```
+
+---
+
+## 7. PyTorch and CUDA Installation
+
+### 7.1 Install PyTorch
+
+The CUDA 12.6 build of PyTorch was selected for this experiment.
+
+```bash
+export PATH="$HOME/.local/bin:/usr/lib/wsl/lib:$PATH"
+
+py="$HOME/.venv-minimind-train/bin/python"
+
+log="$HOME/minimind-runs/logs/pytorch-install.log"
+
+uv pip install \
+  --python "$py" \
+  --torch-backend=cu126 \
+  "torch==2.6.0+cu126" \
+  "numpy==1.26.4" \
+  2>&1 | tee -a "$log"
+```
+
+### 7.2 Validate Dependencies
+
+```bash
+uv pip check --python "$py"
+```
+
+Validation result.
+
+```text
+Installed packages: 24
+All installed packages are compatible
+```
+
+### 7.3 GPU Forward and Backward Propagation Test
+
+A matrix multiplication test was performed to validate CUDA
+availability, BF16 precision and gradient computation.
+
+```python
+import torch
+import numpy as np
+
+print("PyTorch:", torch.__version__)
+print("NumPy:", np.__version__)
+print("CUDA Runtime:", torch.version.cuda)
+print("CUDA Available:", torch.cuda.is_available())
+
+assert torch.cuda.is_available()
+
+print("GPU:", torch.cuda.get_device_name(0))
+print("GPU Count:", torch.cuda.device_count())
+print("Compute Capability:", torch.cuda.get_device_capability(0))
+print("BF16 Supported:", torch.cuda.is_bf16_supported())
+
+dtype = (
+    torch.bfloat16
+    if torch.cuda.is_bf16_supported()
+    else torch.float16
+)
+
+x = torch.randn(
+    1024,
+    1024,
+    device="cuda",
+    requires_grad=True
+)
+
+with torch.autocast(device_type="cuda", dtype=dtype):
+    y = x @ x.T / 32
+
+loss = y.float().square().mean()
+
+loss.backward()
+
+torch.cuda.synchronize()
+
+assert torch.isfinite(loss)
+assert torch.isfinite(x.grad).all()
+
+print("Loss:", loss.item())
+print("CUDA TRAINING TEST: PASS")
+```
+
+### 7.4 Validation Results
+
+| Test | Result |
+|---|---|
+| CUDA availability | PASS |
+| GPU detection | PASS |
+| BF16 support | PASS |
+| Forward propagation | PASS |
+| Backward propagation | PASS |
+| GPU memory allocated | 26.25 MiB |
+| Test loss | 2.004571 |
+
+---
+
+## 8. MiniMind Dependencies
+
+### 8.1 Install Training Dependencies
+
+```bash
+export PATH="$HOME/.local/bin:/usr/lib/wsl/lib:$PATH"
+
+cd "$HOME/minimind"
+
+py="$HOME/.venv-minimind-train/bin/python"
+
+log="$HOME/minimind-runs/logs/minimind-dependencies.log"
+
+uv pip install \
+  --python "$py" \
+  "numpy==1.26.4" \
+  "transformers==4.57.6" \
+  "datasets==3.6.0" \
+  "pyarrow==20.0.0" \
+  "jinja2==3.1.6" \
+  2>&1 | tee -a "$log"
+```
+
+### 8.2 Verify Dependency Compatibility
+
+```bash
+uv pip check --python "$py"
+```
+
+Validation result.
+
+```text
+Checked 54 packages
+All installed packages are compatible
+```
+
+---
+
+## 9. Model Initialization
+
+### 9.1 Tokenizer Validation
+
+The tokenizer included in the MiniMind source repository was used.
+
+```python
+from transformers import AutoTokenizer
+
+tokenizer = AutoTokenizer.from_pretrained(
+    "./model",
+    local_files_only=True
+)
+
+print("Vocabulary Size:", len(tokenizer))
+
+text = "你好，欢迎使用MiniMind训练平台。"
+
+tokens = tokenizer.encode(
+    text,
+    add_special_tokens=False
+)
+
+print("Input:", text)
+print("Tokens:", tokens)
+print("Decoded:", tokenizer.decode(tokens))
+```
+
+Observed vocabulary size.
+
+```text
+6400
+```
+
+### 9.2 Initialize the Dense Model
+
+```python
+import torch
+
+from model.model_minimind import (
+    MiniMindConfig,
+    MiniMindForCausalLM
+)
+
+config = MiniMindConfig(
+    hidden_size=768,
+    num_hidden_layers=8,
+    use_moe=False
+)
+
+model = MiniMindForCausalLM(config)
+
+model = model.to("cuda:0")
+
+total = sum(
+    p.numel()
+    for p in model.parameters()
+)
+
+trainable = sum(
+    p.numel()
+    for p in model.parameters()
+    if p.requires_grad
+)
+
+print("Total Parameters:", total)
+print("Trainable Parameters:", trainable)
+print("Model Device:", next(model.parameters()).device)
+```
+
+### 9.3 Model Configuration
+
+| Parameter | Value |
+|---|---|
+| Architecture | Dense Transformer |
+| Hidden size | 768 |
+| Hidden layers | 8 |
+| Vocabulary size | 6400 |
+| Mixture of Experts | Disabled |
+| Total parameters | 63,912,192 |
+| Trainable parameters | 63,912,192 |
+| Initial GPU allocation | 270.06 MiB |
+| Device | cuda:0 |
+
+Model initialization completed successfully.
+
+---
+
+## 10. Pretraining Dataset
+
+### 10.1 Dataset Information
+
+Dataset repository
+
+https://huggingface.co/datasets/jingyaogong/minimind_dataset
+
+| Item | Value |
+|---|---|
+| Dataset | pretrain_t2t_mini.jsonl |
+| Format | JSON Lines |
+| File size | 1.2 GB |
+| Exact size | 1,241,043,656 bytes |
+| Training records | 1,270,238 |
+| Encoding | UTF-8 |
+| Data field | text |
+
+### 10.2 Download Dataset
+
+```bash
+cd "$HOME/minimind/dataset"
+
+file="pretrain_t2t_mini.jsonl"
+
+url="https://huggingface.co/datasets/jingyaogong/minimind_dataset/resolve/main"
+
+hash="6dd6716c84ab36897bdbfc7f88e04f4441c48c1ab7ecee88ce0b0e7d4685560c"
+
+if [ ! -e "$file" ]; then
+  if [ ! -f "$file.part" ] ||
+     [ "$(stat -c %s "$file.part")" -lt 1241043656 ]; then
+    curl -fL --retry 5 \
+      --connect-timeout 30 \
+      --continue-at - \
+      "$url/$file" \
+      -o "$file.part"
+  fi
+
+  printf "%s  %s\n" "$hash" "$file.part" |
+    sha256sum -c - &&
+    mv -n "$file.part" "$file"
+fi
+```
+
+### 10.3 Verify Dataset Integrity
+
+```bash
+printf "%s  %s\n" "$hash" "$file" |
+  sha256sum -c -
+
+ls -lh "$file"
+
+stat -c "%n %s bytes" "$file"
+
+wc -l "$file"
+```
+
+Expected SHA256.
+
+```text
+6dd6716c84ab36897bdbfc7f88e04f4441c48c1ab7ecee88ce0b0e7d4685560c
+```
+
+### 10.4 Validate Dataset Format
+
+The first 1,000 records were checked for valid JSON structure
+and the required text field.
+
+```python
+import json
+from itertools import islice
+
+path = "pretrain_t2t_mini.jsonl"
+
+with open(path, encoding="utf-8") as f:
+    for i, line in enumerate(islice(f, 1000), 1):
+        data = json.loads(line)
+
+        assert "text" in data
+        assert isinstance(data["text"], str)
+
+assert i == 1000
+
+print("Validated Records:", i)
+print("DATASET VALIDATION: PASS")
+```
+
+Validation results.
+
+| Check | Result |
+|---|---|
+| Download | PASS |
+| SHA256 | PASS |
+| File size | PASS |
+| Record count | PASS |
+| JSON validation | PASS |
+| Text field validation | PASS |
+
+---
+
+## 11. Training Validation Workflow
+
+```mermaid
+flowchart TD
+    A["Environment validation"] --> B["CUDA validation"]
+    B --> C["Model initialization"]
+    C --> D["Dataset verification"]
+    D --> E["32-sample smoke test"]
+    E --> F["512-sample pilot"]
+    F --> G["Batch size 4 benchmark"]
+    F --> H["Batch size 8 benchmark"]
+    G --> I["Performance comparison"]
+    H --> I
+    I --> J["Select batch size 4"]
+    J --> K["Full pretraining"]
+    K --> L["Checkpoint validation"]
+    L --> M["Future supervised fine-tuning"]
+```
+
+---
+
+## 12. Smoke Test
+
+A small training experiment was performed before starting
+the full pretraining workload.
+
+### 12.1 Prepare 32 Samples
+
+```bash
+cd "$HOME/minimind/trainer"
+
+run=$(mktemp -d "$HOME/minimind-runs/smoke32_XXXXXXXX")
+
+head -n 32 ../dataset/pretrain_t2t_mini.jsonl \
+  > "$run/data.jsonl"
+
+wc -l "$run/data.jsonl"
+```
+
+### 12.2 Training Configuration
+
+| Parameter | Value |
+|---|---|
+| Samples | 32 |
+| Batch size | 2 |
+| Gradient accumulation | 4 |
+| Sequence length | 256 |
+| Hidden size | 768 |
+| Hidden layers | 8 |
+| Precision | BF16 |
+| Epochs | 1 |
+| Microbatches | 16 |
+| Optimizer updates | 4 |
+
+### 12.3 Test Results
+
+| Metric | Result |
+|---|---|
+| Elapsed time | 8.89 seconds |
+| Samples per second | 3.60 |
+| Peak allocated GPU memory | 1406.5 MiB |
+| Peak reserved GPU memory | 1508 MiB |
+| Initial loss | 8.9108 |
+| Final loss | 8.4539 |
+| Model weight validation | PASS |
+| Checkpoint validation | PASS |
+
+Experiment directory.
+
+```text
+/home/limx59/minimind-runs/smoke32_HoVWLeuB
+```
+
+---
+
+## 13. Pilot Training
+
+A 512-sample pilot was used to measure training throughput
+and estimate the full pretraining duration.
+
+### 13.1 Prepare Pilot Dataset
+
+```bash
+cd "$HOME/minimind/trainer"
+
+run=$(mktemp -d "$HOME/minimind-runs/pilot512_XXXXXXXX")
+
+head -n 512 ../dataset/pretrain_t2t_mini.jsonl \
+  > "$run/data.jsonl"
+```
+
+### 13.2 Pilot Results
+
+| Metric | Value |
+|---|---|
+| Samples | 512 |
+| Batch size | 2 |
+| Gradient accumulation | 8 |
+| Effective batch size | 16 |
+| Optimizer updates | 32 |
+| Training duration | 25.84 seconds |
+| Peak allocated memory | 1882.3 MiB |
+| Peak reserved memory | 1988 MiB |
+| Steady throughput | 28.80 samples/s |
+| Estimated compute time | 12.25 hours |
+| Checkpoint verification | PASS |
+
+Experiment directory.
+
+```text
+/home/limx59/minimind-runs/pilot512_kjB4Bpwu
+```
+
+---
+
+## 14. Batch Size Performance Benchmark
+
+### 14.1 Benchmark Strategy
+
+Different microbatch sizes were evaluated while maintaining
+an effective batch size of 16.
+
+```text
+Effective Batch Size =
+    Microbatch Size × Gradient Accumulation × GPU Count
+```
+
+| Batch size | Gradient accumulation | Effective batch |
+|---:|---:|---:|
+| 2 | 8 | 16 |
+| 4 | 4 | 16 |
+| 8 | 2 | 16 |
+
+### 14.2 Benchmark Execution
+
+The original benchmark script was created in the following directory.
+
+```text
+~/minimind-runs/bench_Jtp5UGJz/test.sh
+```
+
+Individual benchmark commands.
+
+```bash
+bash "$HOME/minimind-runs/bench_Jtp5UGJz/test.sh" 4
+```
+
+```bash
+bash "$HOME/minimind-runs/bench_Jtp5UGJz/test.sh" 8
+```
+
+Repeated benchmark execution.
+
+```bash
+script="$HOME/minimind-runs/bench_Jtp5UGJz/test.sh"
+
+for batch in 8 4 4 8; do
+  echo "Batch Size $batch"
+
+  bash "$script" "$batch" |
+    sed -u '/^Epoch:/d'
+done
+```
+
+### 14.3 Benchmark Results
+
+| Run | Batch | Accumulation | Samples/s | Peak allocated MiB | Estimated hours |
+|---|---:|---:|---:|---:|---:|
+| Pilot | 2 | 8 | 28.80 | 1882.3 | 12.25 |
+| B4-1 | 4 | 4 | 33.45 | 2617.7 | 10.55 |
+| B8-1 | 8 | 2 | 31.55 | 4042.8 | 11.18 |
+| B8-2 | 8 | 2 | 31.59 | 4042.8 | 11.17 |
+| B4-2 | 4 | 4 | 31.61 | 2617.7 | 11.16 |
+| B4-3 | 4 | 4 | 29.94 | 2617.7 | 11.79 |
+| B8-3 | 8 | 2 | 27.90 | 4042.8 | 12.64 |
+
+### 14.4 Average Performance
+
+| Metric | Batch 4 | Batch 8 |
+|---|---:|---:|
+| Average throughput | 31.67 samples/s | 30.35 samples/s |
+| Median throughput | 31.61 samples/s | 31.55 samples/s |
+| Peak allocated memory | 2617.7 MiB | 4042.8 MiB |
+| Peak reserved memory | 2768 MiB | 4358 MiB |
+| Observed GPU memory usage | 2897 MiB | 4487 MiB |
+
+### 14.5 Selected Configuration
+
+Batch size 4 was selected for full pretraining.
+
+The decision was based on the following observations.
+
+- Higher average throughput in the recorded experiments.
+- Approximately 35% lower peak allocated GPU memory than batch 8.
+- Additional GPU memory available for runtime fluctuations.
+- Consistent effective batch size of 16.
+
+GPU power varied during the benchmarks, so the results remain
+specific to the tested system and operating conditions.
+
+---
+
+## 15. Full Pretraining
+
+### 15.1 Training Configuration
+
+| Parameter | Value |
+|---|---|
+| Training node | p16v-wsl |
+| Experiment ID | full_b4_01 |
+| Start time | 2026-12-14 15:30:20 PST |
+| Model parameters | 63,912,192 |
+| Dataset records | 1,270,238 |
+| Epochs | 1 |
+| Batch size | 4 |
+| Gradient accumulation | 4 |
+| Effective batch size | 16 |
+| Sequence length | 768 |
+| Hidden size | 768 |
+| Hidden layers | 8 |
+| Initial learning rate | 0.0005 |
+| Precision | BF16 |
+| MoE | Disabled |
+| Torch compile | Disabled |
+| Data loader workers | 0 |
+| Log interval | 100 |
+| Checkpoint interval | 4096 |
+| Total microbatches | 317,560 |
+| Expected optimizer updates | 79,390 |
+
+### 15.2 Training Command
+
+The following command documents the training parameters from
+the saved B4 launcher.
+
+The experiment has already been started. Do not execute this
+command again while the existing training process is active.
+
+```bash
+cd "$HOME/minimind/trainer"
+
+py="$HOME/.venv-minimind-train/bin/python"
+
+run="$HOME/minimind-runs/full_b4_01"
+
+name="pretrain_p16v_b4_01"
+
+"$py" -u train_pretrain.py \
+  --data_path ../dataset/pretrain_t2t_mini.jsonl \
+  --save_dir ../out \
+  --save_weight "$name" \
+  --from_weight none \
+  --from_resume 0 \
+  --device cuda:0 \
+  --dtype bfloat16 \
+  --hidden_size 768 \
+  --num_hidden_layers 8 \
+  --use_moe 0 \
+  --epochs 1 \
+  --batch_size 4 \
+  --accumulation_steps 4 \
+  --max_seq_len 768 \
+  --learning_rate 5e-4 \
+  --num_workers 0 \
+  --use_compile 0 \
+  --log_interval 100 \
+  --save_interval 4096 \
+  2>&1 | tee -a "$run/train.log"
+```
+
+---
+
+## 16. Persistent Training Session
+
+The training workload was launched inside tmux to allow remote
+management through SSH without maintaining a permanent client
+connection.
+
+### 16.1 Session Information
+
+| Item | Value |
+|---|---|
+| Session manager | tmux |
+| Session name | mm-b4-01 |
+| Training directory | ~/minimind-runs/full_b4_01 |
+| Training host | 10.203.53.3 |
+
+### 16.2 List Sessions
+
+```bash
+ssh limx59@10.203.53.3 'tmux ls'
+```
+
+### 16.3 Reconnect to Training
+
+```bash
+ssh -t limx59@10.203.53.3 \
+  'tmux attach-session -t mm-b4-01'
+```
+
+### 16.4 Detach from Training
+
+Press the following keys sequentially.
+
+```text
+Ctrl+B
+D
+```
+
+Use lowercase `d` to detach.
+
+The training process continues after the SSH connection or
+Raspberry Pi terminal is closed.
+
+A Windows or WSL restart terminates the tmux session.
+
+### 16.5 Enable Mouse Scrolling
+
+```bash
+ssh limx59@10.203.53.3 \
+  'tmux set-option -t mm-b4-01 mouse on'
+```
+
+Manual scrollback mode.
+
+```text
+Ctrl+B
+[
+```
+
+Press `q` to exit scrollback mode.
+
+---
+
+## 17. Training Monitoring
+
+### 17.1 View Training Progress
+
+```bash
+ssh limx59@10.203.53.3 \
+  'tail -n 20 "$HOME/minimind-runs/full_b4_01/train.log"'
+```
+
+### 17.2 Monitor Training in Real Time
+
+```bash
+ssh limx59@10.203.53.3 \
+  'tail -f "$HOME/minimind-runs/full_b4_01/train.log"'
+```
+
+### 17.3 Monitor GPU Status
+
+```bash
+ssh -t limx59@10.203.53.3 \
+  'watch -n 2 /usr/lib/wsl/lib/nvidia-smi'
+```
+
+### 17.4 Query Detailed GPU Metrics
+
+```bash
+/usr/lib/wsl/lib/nvidia-smi \
+  --query-gpu=timestamp,name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,power.limit,pstate,clocks.sm \
+  --format=csv
+```
+
+### 17.5 View Historical GPU Statistics
+
+```bash
+ssh limx59@10.203.53.3 \
+  'tail -n 20 "$HOME/minimind-runs/full_b4_01/gpu.csv"'
+```
+
+### 17.6 Observed GPU Performance
+
+The following measurements were recorded during full pretraining.
+
+| Metric | Observed value |
+|---|---|
+| GPU utilization | 88–98% |
+| GPU temperature | 57–58 °C |
+| GPU memory usage | Approximately 2925 MiB |
+| GPU power consumption | Approximately 22–23 W |
+| GPU power limit | 35 W |
+| GPU performance state | P4 |
+| SM clock | 930 MHz |
+| Monitoring interval | 10 seconds |
+
+---
+
+## 18. Initial Training Results
+
+The following loss measurements were collected during the initial
+phase of full pretraining.
+
+| Microbatch | Training loss |
+|---:|---:|
+| 100 | 7.2544 |
+| 500 | 6.5501 |
+| 1000 | 6.6929 |
+| 1500 | 6.1542 |
+| 2000 | 4.9077 |
+| 2500 | 5.8538 |
+| 2800 | 5.3832 |
+| 8000 | 3.2453 |
+| 8100 | 3.6731 |
+| 8200 | 4.6011 |
+| 8300 | 3.6780 |
+| 8400 | 3.8186 |
+| 8500 | 3.7774 |
+| 8600 | 3.7923 |
+| 8700 | 3.2311 |
+| 8800 | 3.5849 |
+| 8900 | 3.1430 |
+
+The initial training loss showed an overall downward trend,
+with fluctuations between individual microbatches.
+
+### 18.1 Recorded Progress Snapshot
+
+| Item | Value |
+|---|---|
+| Observation time | 2026-12-14 15:54:44 PST |
+| Completed microbatches | 8,900 |
+| Total microbatches | 317,560 |
+| Completion percentage | 2.80% |
+| Recorded loss | 3.1430 |
+| Learning rate | 0.00049913 |
+| Reported remaining time | 833 minutes |
+
+This table represents a historical observation. Training continued
+after this snapshot.
+
+---
+
+## 19. Model Weights and Checkpoints
+
+### 19.1 Output Files
+
+| File | Purpose | Observed size |
+|---|---|---:|
+| pretrain_p16v_b4_01_768.pth | Model weights | 132 MB |
+| pretrain_p16v_b4_01_768_resume.pth | Resume checkpoint | 751 MB |
+| train.log | Training progress | Growing |
+| gpu.csv | GPU performance history | Growing |
+
+### 19.2 Check Model Weights
+
+```bash
+ls -lh \
+  "$HOME/minimind/out/pretrain_p16v_b4_01_768.pth"
+```
+
+### 19.3 Check Training Checkpoint
+
+```bash
+ls -lh \
+  "$HOME/minimind/checkpoints/pretrain_p16v_b4_01_768_resume.pth"
+```
+
+### 19.4 Check Disk Space
+
+```bash
+df -h "$HOME"
+```
+
+At the recorded inspection, approximately 217 GB of disk space
+remained available.
+
+---
+
+## 20. Training Recovery Strategy
+
+The training process periodically saves model weights and
+optimizer state.
+
+If the P16v host restarts unexpectedly, the recovery procedure
+should include the following steps.
+
+1. Restore Windows and WSL2.
+2. Verify WireGuard connectivity.
+3. Verify NVIDIA GPU availability.
+4. Confirm that no existing training process is active.
+5. Inspect the latest training checkpoint.
+6. Preserve a backup of the existing checkpoint.
+7. Resume using the original training configuration.
+
+The MiniMind resume parameter is recorded below.
+
+```bash
+--from_resume 1
+```
+
+Recovery requires an intact checkpoint containing the model
+and optimizer state.
+
+Checkpoint recovery has not yet been validated for the current
+full pretraining experiment.
+
+---
+
+## 21. Deployment Summary
+
+| Deployment stage | Status |
+|---|---|
+| Hardware inspection | PASS |
+| WSL2 GPU availability | PASS |
+| Python virtual environment | PASS |
+| PyTorch installation | PASS |
+| CUDA validation | PASS |
+| BF16 validation | PASS |
+| MiniMind dependencies | PASS |
+| Tokenizer initialization | PASS |
+| Model initialization | PASS |
+| Dataset download | PASS |
+| Dataset integrity verification | PASS |
+| Dataset format validation | PASS |
+| 32-sample smoke test | PASS |
+| 512-sample pilot | PASS |
+| Batch size benchmark | PASS |
+| Training parameter selection | COMPLETE |
+| tmux deployment | PASS |
+| GPU monitoring | PASS |
+| Intermediate checkpoint creation | PASS |
+| Full pretraining | IN PROGRESS |
+| Final model verification | PENDING |
+| Model inference validation | PENDING |
+
+---
+
+## 22. Future Work
+
+The following activities are planned after pretraining completes.
+
+- Final model weight verification.
+- Training loss and throughput analysis.
+- Model inference validation.
+- Supervised fine-tuning (SFT).
+- Custom telecommunications dataset preparation.
+- vLLM inference deployment.
+- Kubernetes GPU workload integration.
+- AI-RAN research and experimentation.
+- Integration with OpenAirInterface and network telemetry.
+
+---
+
+## 23. References
+
+- [MiniMind GitHub Repository](https://github.com/jingyaogong/minimind)
+- [MiniMind Dataset](https://huggingface.co/datasets/jingyaogong/minimind_dataset)
+- [PyTorch](https://pytorch.org/)
+- [Hugging Face Transformers](https://huggingface.co/docs/transformers/)
+- [uv](https://docs.astral.sh/uv/)
+- [tmux](https://github.com/tmux/tmux)
+
+---
+
+Document date: 2026-12-14
+
+Deployment platform: ThinkPad P16v WSL2
+
+Training status: IN PROGRESS
+
+</details>
