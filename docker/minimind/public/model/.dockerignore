@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!.dockerignore
+!payload/
+payload/**
+!payload/config.json
+!payload/generation_config.json
+!payload/tokenizer.json
+!payload/tokenizer_config.json
+!payload/special_tokens_map.json
+!payload/chat_template.jinja
+!payload/SHA256SUMS

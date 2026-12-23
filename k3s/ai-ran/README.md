@@ -52,7 +52,7 @@ https://github.com/jingyaogong/minimind
 ```mermaid
 flowchart TD
     subgraph Management["Management Layer"]
-        RPI["Raspberry Pi 5 · 10.203.53.1"]
+        RPI["Raspberry Pi 5 · example-host-1.example"]
         SSH["SSH Terminal"]
         RPI --> SSH
     end
@@ -63,7 +63,7 @@ flowchart TD
 
     subgraph Compute["ThinkPad P16v"]
         WIN["Windows Host"]
-        WSL["Ubuntu 26.04 WSL2 · 10.203.53.3"]
+        WSL["Ubuntu 26.04 WSL2 · example-host-2.example"]
         TMUX["tmux session mm-b4-01"]
         ENV["Python 3.11 Virtual Environment"]
         TORCH["PyTorch 2.6.0 CUDA 12.6"]
@@ -164,7 +164,7 @@ MiniMind training process runs independently of Kubernetes scheduling.
 Connect to the GPU computing node from the Raspberry Pi.
 
 ```bash
-ssh limx59@10.203.53.3
+ssh developer@example-host-2.example
 ```
 
 Check the operating system, CPU, memory and disk resources.
@@ -686,7 +686,7 @@ wc -l "$run/data.jsonl"
 Experiment directory.
 
 ```text
-/home/limx59/minimind-runs/smoke32_HoVWLeuB
+/home/developer/minimind-runs/smoke32_HoVWLeuB
 ```
 
 ---
@@ -726,7 +726,7 @@ head -n 512 ../dataset/pretrain_t2t_mini.jsonl \
 Experiment directory.
 
 ```text
-/home/limx59/minimind-runs/pilot512_kjB4Bpwu
+/home/developer/minimind-runs/pilot512_kjB4Bpwu
 ```
 
 ---
@@ -901,18 +901,18 @@ connection.
 | Session manager | tmux |
 | Session name | mm-b4-01 |
 | Training directory | ~/minimind-runs/full_b4_01 |
-| Training host | 10.203.53.3 |
+| Training host | example-host-2.example |
 
 ### 16.2 List Sessions
 
 ```bash
-ssh limx59@10.203.53.3 'tmux ls'
+ssh developer@example-host-2.example 'tmux ls'
 ```
 
 ### 16.3 Reconnect to Training
 
 ```bash
-ssh -t limx59@10.203.53.3 \
+ssh -t developer@example-host-2.example \
   'tmux attach-session -t mm-b4-01'
 ```
 
@@ -935,7 +935,7 @@ A Windows or WSL restart terminates the tmux session.
 ### 16.5 Enable Mouse Scrolling
 
 ```bash
-ssh limx59@10.203.53.3 \
+ssh developer@example-host-2.example \
   'tmux set-option -t mm-b4-01 mouse on'
 ```
 
@@ -955,21 +955,21 @@ Press `q` to exit scrollback mode.
 ### 17.1 View Training Progress
 
 ```bash
-ssh limx59@10.203.53.3 \
+ssh developer@example-host-2.example \
   'tail -n 20 "$HOME/minimind-runs/full_b4_01/train.log"'
 ```
 
 ### 17.2 Monitor Training in Real Time
 
 ```bash
-ssh limx59@10.203.53.3 \
+ssh developer@example-host-2.example \
   'tail -f "$HOME/minimind-runs/full_b4_01/train.log"'
 ```
 
 ### 17.3 Monitor GPU Status
 
 ```bash
-ssh -t limx59@10.203.53.3 \
+ssh -t developer@example-host-2.example \
   'watch -n 2 /usr/lib/wsl/lib/nvidia-smi'
 ```
 
@@ -984,7 +984,7 @@ ssh -t limx59@10.203.53.3 \
 ### 17.5 View Historical GPU Statistics
 
 ```bash
-ssh limx59@10.203.53.3 \
+ssh developer@example-host-2.example \
   'tail -n 20 "$HOME/minimind-runs/full_b4_01/gpu.csv"'
 ```
 
@@ -1206,17 +1206,17 @@ The [source lock](../../third_party/sources.lock.json) pins MiniMind to
 
 The recorded environment used Python 3.11, PyTorch 2.6.0+cu126 and Transformers 4.57.6.
 
-On a fresh host, run [01](scripts/01-install.sh) before [00a](scripts/00a-verify-source.sh).
+On a fresh host, run [01](scripts/minimind/01-install.sh) before [00a](scripts/minimind/00a-verify-source.sh).
 
-Verify BF16 support with [01a](scripts/01a-environment-check.sh).
+Verify BF16 support with [01a](scripts/minimind/01a-environment-check.sh).
 
 ### 24.3 Pretraining Scripts
 
 | Script | Command | What to check |
 |---|---|---|
-| [02-dataset.sh](scripts/02-dataset.sh) | `bash 02-dataset.sh` | Verify `pretrain_t2t_mini.jsonl` in `~/minimind/dataset`. |
-| [03-pretrain.sh](scripts/03-pretrain.sh) | `bash 03-pretrain.sh` | Start `full_b4_01` once. Check that the step counter advances. |
-| [04-monitor.sh](scripts/04-monitor.sh) | `bash 04-monitor.sh` | Monitor separately until step 317560, `PRETRAIN PASS` and `DONE`. |
+| [02-dataset.sh](scripts/minimind/02-dataset.sh) | `bash 02-dataset.sh` | Verify `pretrain_t2t_mini.jsonl` in `~/minimind/dataset`. |
+| [03-pretrain.sh](scripts/minimind/03-pretrain.sh) | `bash 03-pretrain.sh` | Start `full_b4_01` once. Check that the step counter advances. |
+| [04-monitor.sh](scripts/minimind/04-monitor.sh) | `bash 04-monitor.sh` | Monitor separately until step 317560, `PRETRAIN PASS` and `DONE`. |
 
 ---
 
@@ -1228,7 +1228,7 @@ Pretraining finished on December 15, 2026 at 06:06:31 PST. The final logged loss
 
 ### 25.2 Weight and Checkpoint Verification
 
-Run steps **05–23 on the training host**. The numbered scripts reconstruct the training commands. Verify each stage before starting the next. After pretraining, [05](scripts/05-verify-pretrain.sh) checks the final step, optimizer count, 91 finite tensors and FP16 export against the checkpoint. A fresh export can have a different hash. The next stage accepts a locally verified parent with `DONE` and an absolute-path checksum entry. Preserve any existing manifest.
+Run steps **05–23 on the training host**. The numbered scripts reconstruct the training commands. Verify each stage before starting the next. After pretraining, [05](scripts/minimind/05-verify-pretrain.sh) checks the final step, optimizer count, 91 finite tensors and FP16 export against the checkpoint. A fresh export can have a different hash. The next stage accepts a locally verified parent with `DONE` and an absolute-path checksum entry. Preserve any existing manifest.
 
 ```bash
 (
@@ -1262,9 +1262,9 @@ Use `k3s/ai-ran/scripts` in each terminal. Smoke tests and pilots run in the for
 
 | Script | Command | What to check |
 |---|---|---|
-| [06-sft-dataset.sh](scripts/06-sft-dataset.sh) | `bash 06-sft-dataset.sh` | Download or verify `sft_t2t_mini.jsonl`. Expect 905718 conversations. |
-| [07-sft-smoke32.sh](scripts/07-sft-smoke32.sh) | `bash 07-sft-smoke32.sh` | Train on 32 examples. Expect 8 microbatches and 2 updates. |
-| [08-sft-pilot512.sh](scripts/08-sft-pilot512.sh) | `bash 08-sft-pilot512.sh` | Benchmark 512 examples. Expect 128 microbatches and 32 updates. |
+| [06-sft-dataset.sh](scripts/minimind/06-sft-dataset.sh) | `bash 06-sft-dataset.sh` | Download or verify `sft_t2t_mini.jsonl`. Expect 905718 conversations. |
+| [07-sft-smoke32.sh](scripts/minimind/07-sft-smoke32.sh) | `bash 07-sft-smoke32.sh` | Train on 32 examples. Expect 8 microbatches and 2 updates. |
+| [08-sft-pilot512.sh](scripts/minimind/08-sft-pilot512.sh) | `bash 08-sft-pilot512.sh` | Benchmark 512 examples. Expect 128 microbatches and 32 updates. |
 
 The 512-example pilot reached 29.71 examples/s during its steady interval. Peak allocated GPU memory was 2,614 MiB.
 
@@ -1274,9 +1274,9 @@ Use the completion checks in Section 27.1 after each round. Round 2 starts from 
 
 | Script | Command | What to check |
 |---|---|---|
-| [09-sft-b4-01.sh](scripts/09-sft-b4-01.sh) | `bash 09-sft-b4-01.sh` | Start round 1 from the verified pretraining export. Check `sft_b4_01` below. |
-| [11-sft-b4-02.sh](scripts/11-sft-b4-02.sh) | `bash 11-sft-b4-02.sh` | After round 1 passes, start round 2 from its weights with a new optimizer. Check `sft_b4_02`. |
-| [13-compare-sft.sh](scripts/13-compare-sft.sh) | `bash 13-compare-sft.sh` | After round 2 passes, compare both SFT exports on 15 fixed prompts. |
+| [09-sft-b4-01.sh](scripts/minimind/09-sft-b4-01.sh) | `bash 09-sft-b4-01.sh` | Start round 1 from the verified pretraining export. Check `sft_b4_01` below. |
+| [11-sft-b4-02.sh](scripts/minimind/11-sft-b4-02.sh) | `bash 11-sft-b4-02.sh` | After round 1 passes, start round 2 from its weights with a new optimizer. Check `sft_b4_02`. |
+| [13-compare-sft.sh](scripts/minimind/13-compare-sft.sh) | `bash 13-compare-sft.sh` | After round 2 passes, compare both SFT exports on 15 fixed prompts. |
 
 ---
 
@@ -1317,15 +1317,15 @@ Both rounds used 905,718 conversations each. See Section 30.2 for recovery instr
 
 | Script | Command | What to check |
 |---|---|---|
-| [14-dpo-dataset.sh](scripts/14-dpo-dataset.sh) | `bash 14-dpo-dataset.sh` | Download or verify `dpo.jsonl`. Expect 17166 preference pairs. |
-| [15-dpo-smoke32.sh](scripts/15-dpo-smoke32.sh) | `bash 15-dpo-smoke32.sh` | Check 32 pairs using the second SFT export. Expect 8 updates. |
-| [16-dpo-pilot512.sh](scripts/16-dpo-pilot512.sh) | `bash 16-dpo-pilot512.sh` | Benchmark 512 pairs. Expect 128 updates. Retain both pilot subsets. |
+| [14-dpo-dataset.sh](scripts/minimind/14-dpo-dataset.sh) | `bash 14-dpo-dataset.sh` | Download or verify `dpo.jsonl`. Expect 17166 preference pairs. |
+| [15-dpo-smoke32.sh](scripts/minimind/15-dpo-smoke32.sh) | `bash 15-dpo-smoke32.sh` | Check 32 pairs using the second SFT export. Expect 8 updates. |
+| [16-dpo-pilot512.sh](scripts/minimind/16-dpo-pilot512.sh) | `bash 16-dpo-pilot512.sh` | Benchmark 512 pairs. Expect 128 updates. Retain both pilot subsets. |
 
 The 512-pair pilot completed 128 optimizer updates in 66.54 seconds. The steady rate was 8.569 pairs/s. Peak allocated GPU memory was 3,456 MiB.
 
 ### 28.2 Training and Validation Split
 
-Run [17-dpo-split.sh](scripts/17-dpo-split.sh) once. The recorded split excluded 21 identical answers, 467 overlength pairs and one known arithmetic error. Of 16677 valid pairs, 15834 went to training and 843 to validation. The 828 validation prompt groups had zero overlap with training or pilot prompts. Pilot selection can change the counts.
+Run [17-dpo-split.sh](scripts/minimind/17-dpo-split.sh) once. The recorded split excluded 21 identical answers, 467 overlength pairs and one known arithmetic error. Of 16677 valid pairs, 15834 went to training and 843 to validation. The 828 validation prompt groups had zero overlap with training or pilot prompts. Pilot selection can change the counts.
 
 Only `train.jsonl` feeds training. Save the printed directory and reuse it for steps 18, 19, 20 and 21b. After reconnecting, restore `data` to that absolute path. The original experiment used `~/minimind-runs/dpo_data_01_T2RJBRSI`.
 
@@ -1355,9 +1355,9 @@ Initialize the policy and reference from SFT 2. Use beta 0.15, learning rate 4e-
 
 | Script | Command | What to check |
 |---|---|---|
-| [18-dpo-b2-01.sh](scripts/18-dpo-b2-01.sh) | `bash 18-dpo-b2-01.sh "$data"` | Start DPO from SFT 2. Check `dpo_b2_01` using the checks in Section 27.1. |
-| [20-verify-dpo.sh](scripts/20-verify-dpo.sh) | `bash 20-verify-dpo.sh "$data"` | After completion, verify the split, final step, optimizer state and exported weights. |
-| [21-compare-dpo.sh](scripts/21-compare-dpo.sh) | `bash 21-compare-dpo.sh` | Compare SFT 2 and DPO using greedy FP16 decoding, thinking disabled, up to 128 new tokens. |
+| [18-dpo-b2-01.sh](scripts/minimind/18-dpo-b2-01.sh) | `bash 18-dpo-b2-01.sh "$data"` | Start DPO from SFT 2. Check `dpo_b2_01` using the checks in Section 27.1. |
+| [20-verify-dpo.sh](scripts/minimind/20-verify-dpo.sh) | `bash 20-verify-dpo.sh "$data"` | After completion, verify the split, final step, optimizer state and exported weights. |
+| [21-compare-dpo.sh](scripts/minimind/21-compare-dpo.sh) | `bash 21-compare-dpo.sh` | Compare SFT 2 and DPO using greedy FP16 decoding, thinking disabled, up to 128 new tokens. |
 
 The chat comparison is qualitative. Review factual errors, repetition, instruction following and truncation across the same questions. Held-out preference scoring requires a separate evaluation.
 
@@ -1395,8 +1395,8 @@ Open a separate terminal and change to `k3s/ai-ran/scripts`. Ctrl+C stops the mo
 
 | Script | Command | What to check |
 |---|---|---|
-| [22-watch-gpu.sh](scripts/22-watch-gpu.sh) | `bash 22-watch-gpu.sh` | Watch GPU temperature, utilization, memory and power every two seconds. |
-| [23-follow-log.sh](scripts/23-follow-log.sh) | `bash 23-follow-log.sh dpo_b2_01` | Follow the log. Substitute `full_b4_01`, `sft_b4_01` or `sft_b4_02` for other jobs. |
+| [22-watch-gpu.sh](scripts/minimind/22-watch-gpu.sh) | `bash 22-watch-gpu.sh` | Watch GPU temperature, utilization, memory and power every two seconds. |
+| [23-follow-log.sh](scripts/minimind/23-follow-log.sh) | `bash 23-follow-log.sh dpo_b2_01` | Follow the log. Substitute `full_b4_01`, `sft_b4_01` or `sft_b4_02` for other jobs. |
 
 Run files live in `~/minimind-runs/JOB`. Inspect `train.log`, `gpu.csv` and the printed launcher log if the session exits early. The training host stores exports in `~/minimind/out/PREFIX_768.pth` and optimizer checkpoints in `~/minimind/checkpoints/PREFIX_768_resume.pth`.
 
@@ -1431,9 +1431,9 @@ Set `job` to the run you want to inspect.
 
 | Script | Command | What to check |
 |---|---|---|
-| [10-resume-sft-b4-01.sh](scripts/10-resume-sft-b4-01.sh) | `bash 10-resume-sft-b4-01.sh` | Resume SFT 1 in `mm-sft-b4-01`. |
-| [12-resume-sft-b4-02.sh](scripts/12-resume-sft-b4-02.sh) | `bash 12-resume-sft-b4-02.sh` | Resume SFT 2 in `mm-sft-b4-02`. |
-| [19-resume-dpo-b2-01.sh](scripts/19-resume-dpo-b2-01.sh) | `bash 19-resume-dpo-b2-01.sh "$data"` | Resume DPO in `mm-dpo-b2-01` using the original split. |
+| [10-resume-sft-b4-01.sh](scripts/minimind/10-resume-sft-b4-01.sh) | `bash 10-resume-sft-b4-01.sh` | Resume SFT 1 in `mm-sft-b4-01`. |
+| [12-resume-sft-b4-02.sh](scripts/minimind/12-resume-sft-b4-02.sh) | `bash 12-resume-sft-b4-02.sh` | Resume SFT 2 in `mm-sft-b4-02`. |
+| [19-resume-dpo-b2-01.sh](scripts/minimind/19-resume-dpo-b2-01.sh) | `bash 19-resume-dpo-b2-01.sh "$data"` | Resume DPO in `mm-dpo-b2-01` using the original split. |
 
 The recovery scripts check the saved step and optimizer, then back up the checkpoint and available run files before resuming. The table gives intervals in microbatches. Work since the checkpoint is recomputed. Random preprocessing can change after recovery.
 
@@ -1506,17 +1506,17 @@ and displays recent length statistics.
 
 ## 34. GRPO Training and Monitoring
 
-[25](scripts/25-grpo-split.sh) requires the trial datasets from 24g–24j.
+[25](scripts/minimind/25-grpo-split.sh) requires the trial datasets from 24g–24j.
 
 The recorded split contained 18,521 training and 975 validation prompts.
 Validation shared no prompt groups with training or the trials.
 
-[26](scripts/26-grpo-b1-01.sh) starts a new run in `mm-grpo-b1-01`.
+[26](scripts/minimind/26-grpo-b1-01.sh) starts a new run in `mm-grpo-b1-01`.
 
 It uses BF16, batch size 1, two responses per prompt, learning rate 3e-7,
 beta 0.1 and checkpoints every 256 steps.
 
-[27](scripts/27-monitor-grpo-b1-01.sh) monitors `grpo_b1_01`.
+[27](scripts/minimind/27-monitor-grpo-b1-01.sh) monitors `grpo_b1_01`.
 
 The December 16, 20:25 PST snapshot showed step 60 of 18,521.
 
@@ -1534,3 +1534,542 @@ Last updated: 2026-12-16
 Deployment platform: ThinkPad P16v WSL2
 
 Training status: Pretraining, both SFT rounds and DPO passed. GRPO started on December 16.
+
+
+---
+
+## 35. Extended Training and Agentic Learning
+
+### 35.1 Training Architecture
+
+```mermaid
+flowchart TD
+    A["Developer-supplied datasets"] --> B["Data validation and preparation"]
+    B --> C["Pretraining"]
+    C --> D["Supervised fine-tuning"]
+    D --> E["DPO"]
+    E --> F["GRPO"]
+    E --> G["PPO"]
+    D --> H["Tool-call supervised fine-tuning"]
+    H --> I["Multi-call training"]
+    I --> J["Agentic optimization"]
+    F --> K["Comparative evaluation"]
+    G --> K
+    J --> K
+    K --> L["Selected checkpoint"]
+    L --> M["Hugging Face export"]
+    M --> N["vLLM GPU inference"]
+    N --> O["Agent API and tool execution"]
+```
+
+The reinforcement-learning branches represent research alternatives
+and comparisons, not a requirement to train every algorithm sequentially.
+
+### 35.2 Repository Layout
+
+```text
+k3s/ai-ran/
+├── README.md
+├── experiments/
+└── scripts/
+    ├── README.md
+    ├── minimind/
+    │   ├── 00-inventory.sh
+    │   ├── 01-install.sh
+    │   ├── ...
+    │   ├── 113-agent-api.sh
+    │   └── SHA256SUMS
+    └── local/                 # Local only; excluded from Git
+
+docker/minimind/
+├── README.md
+├── model-image/
+├── inference/
+├── agent/
+├── scripts/
+└── public/
+    ├── model/
+    ├── inference/
+    ├── agent/
+    ├── scripts/
+    └── docs/
+```
+
+The canonical training sources are stored in
+[`scripts/minimind/`](scripts/minimind/).
+Docker build and release sources are maintained separately.
+
+The repository does not distribute private training datasets, trained
+checkpoints, runtime logs, credentials or personal machine configurations.
+
+### 35.3 Training Environment
+
+The reference training environment used:
+
+| Component | Reference configuration |
+|---|---|
+| GPU | NVIDIA RTX 2000 Ada Laptop GPU |
+| GPU memory | 8 GiB |
+| Precision | BF16 |
+| Python | 3.11.18 |
+| PyTorch | 2.6.0+cu126 |
+| NumPy | 1.26.4 |
+| Model architecture | Dense |
+| Hidden size | 768 |
+| Hidden layers | 8 |
+
+The training and inference environments are independent.
+Do not install inference dependencies into the training environment.
+
+### 35.4 Script Entry Point
+
+Run the following from the root of this Git repository on the GPU host:
+
+```bash
+cd k3s/ai-ran/scripts/minimind
+sha256sum --strict -c SHA256SUMS
+bash 00-inventory.sh
+```
+
+On a new host, continue with the installation and source validation
+scripts in the following order:
+
+```bash
+bash 01-install.sh
+bash 00a-verify-source.sh
+bash 01a-environment-check.sh
+```
+
+Run GPU training jobs one at a time.
+Wait for successful completion before launching a dependent stage.
+
+## 36. Developer-Owned Data and Training Artifacts
+
+### 36.1 Asset Management
+
+Store developer-owned datasets and training outputs outside the Git checkout.
+The reference environment uses these local paths:
+
+| Asset | Reference path |
+|---|---|
+| Upstream source | `$HOME/minimind` |
+| Training environment | `$HOME/.venv-minimind-train` |
+| Datasets | `$HOME/minimind/dataset` |
+| Model weights | `$HOME/minimind/out` |
+| Checkpoints | `$HOME/minimind/checkpoints` |
+| Training records | `$HOME/minimind-runs` |
+| Inference environment | `$HOME/.venv-minimind-vllm` |
+
+Dataset filenames and schemas must match the selected trainer.
+Use the dataset preparation and inspection scripts to understand
+the expected schema before training.
+
+### 36.2 Dataset Categories
+
+| Stage | Required semantic content |
+|---|---|
+| Pretraining | Raw text samples |
+| SFT | Conversation or instruction-response examples |
+| DPO | Preferred and rejected responses to equivalent prompts |
+| GRPO and PPO | Prompts and reward evaluation inputs |
+| Tool-call SFT | Tool names, arguments and expected call structure |
+| Agentic evaluation | Independently verified answers and tool trajectories |
+
+The table describes semantic requirements, not a universal JSONL schema.
+Different trainers use different field names and formatting.
+
+Create an independent validation split before full training.
+Retain dataset checksums locally and prevent overlap between
+training, pilot and held-out evaluation samples.
+
+Historical fixed dataset hashes must not be bypassed when replacing
+a historical dataset with a developer-owned dataset. Create a new
+experiment with its own input manifest instead.
+
+### 36.3 Reference Pretraining Command
+
+After environment setup, verify the selected upstream trainer:
+
+```bash
+cd "$HOME/minimind/trainer"
+"$HOME/.venv-minimind-train/bin/python" train_pretrain.py --help
+```
+
+The following is an example for a developer-owned dataset in the
+schema supported by that trainer. It uses a unique output directory.
+The example is not a separately validated training run.
+
+```bash
+(
+    set -euo pipefail
+    cd "$HOME/minimind/trainer"
+
+    read -r -p "Absolute pretraining dataset path: " data
+    test -f "$data"
+
+    data=$(realpath "$data")
+    run=$(mktemp -d "$HOME/minimind-runs/custom-pretrain_XXXXXXXX")
+    name=$(basename "$run" | tr '-' '_')
+
+    "$HOME/.venv-minimind-train/bin/python" -u train_pretrain.py \
+        --data_path "$data" \
+        --device cuda:0 \
+        --dtype bfloat16 \
+        --hidden_size 768 \
+        --num_hidden_layers 8 \
+        --use_moe 0 \
+        --batch_size 4 \
+        --max_seq_len 768 \
+        --epochs 1 \
+        --learning_rate 5e-4 \
+        --from_weight none \
+        --from_resume 0 \
+        --save_dir "$run" \
+        --save_weight "$name" 2>&1 | tee "$run/train.log"
+)
+```
+
+Check the trainer's actual argument interface and its checkpoint
+behavior before starting a custom experiment. For SFT, preference
+optimization and agent training, use the preceding stage's compatible
+checkpoint and a separately prepared dataset.
+
+## 37. Complete Reference Training Sequence
+
+Run the numbered reference scripts from `scripts/minimind/`.
+The early training sequence preserves the historical settings.
+
+| Stage | Reference scripts |
+|---|---|
+| Pretraining | 02, 02a, 02b, 03, 05, 05a |
+| SFT round 1 | 06, 07, 08, 09 |
+| SFT round 2 | 10a, 11, 12b, 13 |
+| DPO | 14, 15, 16, 17, 18, 20, 21a, 21, 21b |
+| GRPO | 24a–24k, 25, 26, 27, 28 |
+| Model comparison | 29–34 |
+| Additional SFT | 35–40 |
+| PPO | 41–47 |
+| Agentic preparation | 48–52 |
+| Tool-call SFT | 53–61 |
+| Math reward and multi-call training | 62–68 |
+| Agentic optimization | 69–93 |
+| Agentic evaluation and export | 94–100 and experiment sources |
+| vLLM and Agent API | 101–114 and experiment sources |
+
+See the [complete script reference](scripts/README.md)
+for exact filenames and original command arguments.
+
+### 37.1 Pretraining
+
+```bash
+bash 02-dataset.sh
+bash 02a-pretrain-smoke.sh
+bash 02b-pretrain-pilot.sh
+bash 03-pretrain.sh
+```
+
+After completion:
+
+```bash
+bash 05-verify-pretrain.sh
+bash 05a-pretrain-forward.sh
+```
+
+### 37.2 Supervised Fine-Tuning
+
+```bash
+bash 06-sft-dataset.sh
+bash 07-sft-smoke32.sh
+bash 08-sft-pilot512.sh
+bash 09-sft-b4-01.sh
+```
+
+After round 1:
+
+```bash
+bash 10a-sft-round2-preflight.sh
+bash 11-sft-b4-02.sh
+```
+
+After round 2:
+
+```bash
+bash 12b-verify-sft-runs.sh
+bash 13-compare-sft.sh
+```
+
+### 37.3 Direct Preference Optimization
+
+```bash
+bash 14-dpo-dataset.sh
+bash 15-dpo-smoke32.sh
+bash 16-dpo-pilot512.sh
+bash 17-dpo-split.sh
+```
+
+Use the absolute split directory printed by Step 17:
+
+```bash
+read -r -p "DPO split directory: " split
+bash 18-dpo-b2-01.sh "$split"
+```
+
+After completion:
+
+```bash
+bash 20-verify-dpo.sh "$split"
+bash 21a-dpo-final-check.sh
+bash 21-compare-dpo.sh
+bash 21b-dpo-heldout.sh "$split"
+```
+
+### 37.4 RLAIF and GRPO
+
+Execute Steps 24a through 24k individually. Verify reward margins,
+pilot completion and generation-length limits before creating
+the final training split.
+
+```bash
+bash 25-grpo-split.sh
+bash 26-grpo-b1-01.sh
+```
+
+Monitor the job from a separate terminal:
+
+```bash
+bash 27-monitor-grpo-b1-01.sh
+```
+
+The historical reference split contains 18,521 training and
+975 validation prompts. The selected GRPO configuration uses
+two generations per prompt, a 256-token generation limit,
+learning rate 3e-7 and beta 0.1.
+
+Do not reuse these counts as expected results for a different dataset.
+
+## 38. PPO and Agentic Training Research
+
+### 38.1 PPO
+
+The historical PPO research followed:
+
+1. Preflight validation.
+2. Four-sample smoke test.
+3. A 64-sample pilot with a 256-token generation limit.
+4. A 64-sample pilot with a 384-token generation limit.
+5. Full PPO training.
+6. Model verification and comparison against DPO and GRPO.
+
+Relevant sources include `41-ppo-preflight.sh`,
+`42-ppo-smoke4.sh`, `43-ppo-pilot64-g256.sh`,
+`44-ppo-pilot64-g384.sh`, `45-ppo-b1-01.sh`,
+`46-verify-ppo.sh` and `47-compare-dpo-grpo-ppo.sh`.
+
+### 38.2 Tool-Call Training
+
+The agent research first evaluated the model's tool selection and
+argument generation behavior, then prepared tool-call SFT datasets.
+
+The sequence progressed from 80-sample smoke tests to 640-sample
+pilots, paired comparisons and a 3,072-sample SFT experiment.
+
+The reference full tool-call SFT used:
+
+| Parameter | Value |
+|---|---|
+| Batch size | 4 |
+| Gradient accumulation | 4 |
+| Maximum sequence length | 512 |
+| Learning rate | 5e-6 |
+| Epochs | 1 |
+
+Subsequent experiments investigated multi-call generation,
+replay, reward calculation, sequence boundaries, EOS behavior,
+cross-entropy objectives and regression testing.
+
+### 38.3 Agentic Optimization
+
+```mermaid
+flowchart LR
+    A["Prompt"] --> B["Actor model"]
+    B --> C["Tool-call generation"]
+    C --> D["Parse and validate arguments"]
+    D --> E["Deterministic tool execution"]
+    E --> F["Reward and answer verification"]
+    F --> G["Training objective"]
+    G --> H["Parameter update"]
+    H --> B
+    F --> I["Held-out evaluation"]
+```
+
+Use Steps 69–93 as research references for sampling,
+backpropagation, paired evaluation, boundary behavior,
+checkpoint selection and regression analysis.
+
+The historical full agentic experiment planned 11,893 prompt
+groups, 47,572 trajectories and 1,487 updates.
+These figures describe the reference experiment plan rather
+than independent validation of a new training run.
+
+### 38.4 Historical Replay and Source Generators
+
+Scripts numbered 29 and later may retain fixed experiment
+identifiers, input hashes and checkpoint dependencies.
+
+Some historical replay scripts require:
+
+- `MINIMIND_REPLAY_ROOT`: external historical experiment assets.
+- `MINIMIND_LEGACY_SOURCE_ROOT`: original source templates for
+  historical `build.py` generators.
+
+These variables are not required by every script.
+Inspect the selected source before running it.
+
+The original templates and private experiment assets are not
+distributed in this repository. Do not execute all numbered
+scripts as an unconditional batch.
+
+A developer-owned experiment requires new input manifests,
+appropriate data preparation and explicit checkpoint selection.
+
+## 39. Model Export and GPU Inference
+
+### 39.1 Hugging Face Export
+
+Reference export source:
+
+- `scripts/minimind/96-agentic-export-full1280.sh`
+- `experiments/agent_export96_7IhQZwzL/export.py`
+
+A deployment payload includes:
+
+```text
+config.json
+generation_config.json
+tokenizer.json
+tokenizer_config.json
+special_tokens_map.json
+chat_template.jinja
+model.safetensors
+SHA256SUMS
+```
+
+The developer supplies the trained `model.safetensors` externally.
+The public metadata image does not contain the private trained
+MiniMind checkpoint.
+
+### 39.2 Inference Runtime
+
+| Component | Validated reference version |
+|---|---|
+| Python | 3.14.4 |
+| CUDA runtime | 13.2 |
+| PyTorch | 2.14.0+cu132 |
+| vLLM | 0.35.0 |
+| Transformers | 5.25.1 |
+| Precision | BF16 |
+| Maximum model length | 2048 |
+| Maximum concurrent sequences | 1 |
+
+Relevant scripts cover environment preparation, inference installation,
+completion API tests, multi-call validation, mathematical answer
+checking and the Agent API.
+
+## 40. Container Architecture and Image Publication
+
+```mermaid
+flowchart TD
+    A["External trained model weights"] --> V["Model volume"]
+    B["Model metadata image"] --> V
+    V -->|"Read-only model mount"| C["NVIDIA GPU inference image"]
+    C -->|"Internal API: 8000"| D["Agent image"]
+    U["Application client"] -->|"Authenticated API: 8001"| D
+    D --> E["Math tool execution"]
+    E --> D
+    D --> U
+```
+
+Three independently versioned image tags share the public repository:
+
+`docker.io/limx59/oai-ai-minimind-public`
+
+| Tag | Purpose |
+|---|---|
+| `model-weightless-v1` | Model configuration and tokenizer |
+| `inference-gpu-nvidia-cu132-weightless-v1` | CUDA and vLLM runtime |
+| `agent-weightless-v1` | Agent orchestration and math tool API |
+
+The public image tags do not package the private trained
+MiniMind checkpoint.
+
+Container build instructions, exact SHA-256 image digests,
+security review, local integration tests and publication
+records are documented in the
+[container development guide](../../docker/minimind/README.md).
+
+### 40.1 End-to-End Validation
+
+The reference three-image integration test verified:
+
+- Model metadata initialization and idempotence.
+- External model file integrity.
+- NVIDIA GPU availability and native BF16 support.
+- Inference and Agent service readiness.
+- Internal container network connectivity.
+- Authenticated and unauthorized API requests.
+- Real model inference and deterministic tool execution.
+- Mathematical results of 9000, -588 and 1022.
+
+The tested Agent returned all three correct answers with
+`verified=true` and one retry.
+
+### 40.2 Release Status
+
+The three public images were published and their remote manifest
+digests matched the approved local candidates. Anonymous manifest
+access was verified for all three tags.
+
+The automated privacy review retained unresolved pattern findings,
+although archive-processing hard blocks were cleared.
+Publication proceeded under separate manual authorization.
+This must not be described as a zero-finding automated secret audit.
+
+### 40.3 Future K3s Integration
+
+A future deployment should use externally managed model storage,
+digest-pinned images, Kubernetes Secrets, GPU node selection,
+readiness checks, resource limits and appropriate network policies.
+
+The Docker integration test does not establish that a K3s deployment
+has already been completed.
+
+## 41. Development and Reproducibility Rules
+
+- Keep original local scripts outside Git.
+- Keep datasets, weights, checkpoints and runtime logs outside Git.
+- Separate training dependencies from inference dependencies.
+- Review each stage's artifacts before launching dependent jobs.
+- Use new run directories and manifests for new experiments.
+- Never replace historical input hashes merely to force a script to run.
+- Validate generated scripts before execution.
+- Run a local end-to-end test before publishing container images.
+- Require explicit release authorization before public publication.
+- Do not commit authentication credentials or local network configuration.
+
+
+---
+
+### Documentation Portability Note
+
+The historical infrastructure examples use fictional hostnames
+under the reserved `.example` domain and a generic `developer`
+account. Replace these placeholders with the appropriate local
+environment values when necessary.
+
+SSH is optional and is not part of the MiniMind training
+requirements. Developers can run the documented training commands
+directly on their GPU host.
+
+Personal SSH configuration, actual private network addresses,
+VPN configuration and credentials are not distributed with
+the project.
