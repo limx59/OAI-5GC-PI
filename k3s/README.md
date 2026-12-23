@@ -215,9 +215,9 @@ flowchart TD
     CLI["Raspberry Pi Management<br/>kubectl / Git / Python"]
 
     subgraph HA["K3s High Availability Control Plane"]
-        S1["p16v-vm<br/>10.203.53.5<br/>Server + etcd"]
-        S2["t480s-wsl<br/>10.203.53.6<br/>Server + etcd"]
-        S3["macbook-lima<br/>10.203.53.7<br/>Server + etcd"]
+        S1["p16v-vm<br/>192.0.2.5<br/>Server + etcd"]
+        S2["t480s-wsl<br/>192.0.2.6<br/>Server + etcd"]
+        S3["macbook-lima<br/>192.0.2.7<br/>Server + etcd"]
     end
 
     subgraph Network["Cluster Communication"]
@@ -456,20 +456,20 @@ according to the configured firewall policy.
 
 ```mermaid
 flowchart TD
-    HUB["Raspberry Pi 5<br/>WireGuard Hub<br/>10.203.53.1"]
+    HUB["Raspberry Pi 5<br/>WireGuard Hub<br/>192.0.2.1"]
 
     subgraph ServerPeers["Control Plane Peers"]
-        S1["P16v VMware<br/>10.203.53.5"]
-        S2["T480s WSL2<br/>10.203.53.6"]
-        S3["MacBook Lima<br/>10.203.53.7"]
+        S1["P16v VMware<br/>192.0.2.5"]
+        S2["T480s WSL2<br/>192.0.2.6"]
+        S3["MacBook Lima<br/>192.0.2.7"]
     end
 
     subgraph WorkerPeers["Worker Peers"]
-        W1["P16v WSL2<br/>10.203.53.3"]
-        W2["ASUS WSL2<br/>10.203.53.2"]
+        W1["P16v WSL2<br/>192.0.2.3"]
+        W2["ASUS WSL2<br/>192.0.2.2"]
     end
 
-    M["T14p Management<br/>10.203.53.4"]
+    M["T14p Management<br/>192.0.2.4"]
 
     HUB <-->|WireGuard| S1
     HUB <-->|WireGuard| S2
@@ -488,20 +488,20 @@ flowchart TD
 
 | Endpoint | WireGuard IP | Function |
 |---|---|---|
-| Raspberry Pi 5 | 10.203.53.1 | Hub, ARM worker, management |
-| ASUS | 10.203.53.2 | CPU worker |
-| P16v WSL2 | 10.203.53.3 | GPU worker |
-| T14p | 10.203.53.4 | Remote management |
-| P16v VMware | 10.203.53.5 | K3s server |
-| T480s WSL2 | 10.203.53.6 | K3s server |
-| MacBook Lima | 10.203.53.7 | K3s server |
+| Raspberry Pi 5 | 192.0.2.1 | Hub, ARM worker, management |
+| ASUS | 192.0.2.2 | CPU worker |
+| P16v WSL2 | 192.0.2.3 | GPU worker |
+| T14p | 192.0.2.4 | Remote management |
+| P16v VMware | 192.0.2.5 | K3s server |
+| T480s WSL2 | 192.0.2.6 | K3s server |
+| MacBook Lima | 192.0.2.7 | K3s server |
 
 ### 4.3 Network Address Planning
 
 | Network | Address Range |
 |---|---|
-| Physical LAN | 10.0.0.0/24 |
-| WireGuard VPN | 10.203.53.0/24 |
+| Physical LAN | 198.51.100.0/24 |
+| WireGuard VPN | 192.0.2.0/24 |
 | Kubernetes Pod CIDR | 10.42.0.0/16 |
 | Kubernetes Service CIDR | 10.43.0.0/16 |
 | Kubernetes API Service | 10.43.0.1 |
@@ -604,8 +604,8 @@ traffic between authorized peers.
 | Setting | Value |
 |---|---|
 | Interface | wg-oai |
-| Hub VPN address | 10.203.53.1/24 |
-| Hub LAN address | 10.0.0.191 |
+| Hub VPN address | 192.0.2.1/24 |
+| Hub LAN address | 198.51.100.191 |
 | Listening port | 51820/UDP |
 | Client address | Individual /32 |
 | Client keepalive | 25 seconds |
@@ -684,7 +684,7 @@ peers = {
 
 lines = [
     "[Interface]",
-    "Address = 10.203.53.1/24",
+    "Address = 192.0.2.1/24",
     "ListenPort = 51820",
     f"PrivateKey = {private_key}",
 ]
@@ -777,8 +777,8 @@ PrivateKey = {private_key}
 
 [Peer]
 PublicKey = {hub_key}
-Endpoint = 10.0.0.191:51820
-AllowedIPs = 10.203.53.0/24
+Endpoint = 198.51.100.191:51820
+AllowedIPs = 192.0.2.0/24
 PersistentKeepalive = 25
 """
 
@@ -861,9 +861,9 @@ sudo wg show wg-oai transfer
 Run on each client.
 
 ```bash
-ping -n -c 5 -W 2 10.203.53.1
+ping -n -c 5 -W 2 192.0.2.1
 
-ip -4 route get 10.203.53.1
+ip -4 route get 192.0.2.1
 
 sudo wg show wg-oai latest-handshakes
 ```
@@ -947,12 +947,12 @@ table inet oai_wg_guard {
         type filter hook input priority -10; policy accept;
 
         iifname "eth0" ip saddr {
-            10.0.0.4,
-            10.0.0.82,
-            10.0.0.97,
-            10.0.0.188,
-            10.0.0.189
-        } ip daddr 10.0.0.191 udp dport 51820 counter accept
+            198.51.100.4,
+            198.51.100.82,
+            198.51.100.97,
+            198.51.100.188,
+            198.51.100.189
+        } ip daddr 198.51.100.191 udp dport 51820 counter accept
 
         udp dport 51820 counter drop
     }
@@ -1068,13 +1068,13 @@ for dst in $nodes; do
     allow_tcp 4 "$dst" 22
 
     ensure_rule \
-        -s 10.203.53.4/32 \
+        -s 192.0.2.4/32 \
         -d "10.203.53.$dst/32" \
         -p icmp
 
     ensure_rule \
         -s "10.203.53.$dst/32" \
-        -d 10.203.53.4/32 \
+        -d 192.0.2.4/32 \
         -p icmp \
         -m conntrack --ctstate ESTABLISHED
 done
@@ -1250,8 +1250,8 @@ after the initial deployment has been validated.
 | Parameter | Value |
 |---|---|
 | Node name | p16v-vm |
-| WireGuard IP | 10.203.53.5 |
-| Kubernetes API | https://10.203.53.5:6443 |
+| WireGuard IP | 192.0.2.5 |
+| Kubernetes API | https://192.0.2.5:6443 |
 | Kubernetes distribution | K3s |
 | K3s version | v1.36.7+k3s1 |
 | Datastore | Embedded etcd |
@@ -1273,7 +1273,7 @@ From the Raspberry Pi management machine:
 
 ```bash
 # Replace "develop" with your actual SSH username.
-ssh -t develop@10.203.53.5
+ssh -t developer@192.0.2.5
 ```
 
 Run the remaining commands in this section on p16v-vm.
@@ -1322,7 +1322,7 @@ Verify the WireGuard address.
 
 ```bash
 ip -4 addr show dev wg-oai |
-  grep -F 'inet 10.203.53.5/32'
+  grep -F 'inet 192.0.2.5/32'
 ```
 
 Check for an existing K3s installation.
@@ -1349,11 +1349,11 @@ install -d -m 0700 /etc/rancher/k3s
 
 cat > /etc/rancher/k3s/config.yaml <<'YAML'
 node-name: p16v-vm
-node-ip: 10.203.53.5
-advertise-address: 10.203.53.5
+node-ip: 192.0.2.5
+advertise-address: 192.0.2.5
 
 tls-san:
-  - 10.203.53.5
+  - 192.0.2.5
 
 cluster-init: true
 
@@ -1448,7 +1448,7 @@ After=network-online.target wg-quick@wg-oai.service
 StartLimitIntervalSec=0
 
 [Service]
-ExecStartPre=/bin/sh -c 'ip -4 addr show dev wg-oai | grep -Fq "inet 10.203.53.5/32"'
+ExecStartPre=/bin/sh -c 'ip -4 addr show dev wg-oai | grep -Fq "inet 192.0.2.5/32"'
 Restart=always
 RestartSec=15s
 UNIT
@@ -1556,7 +1556,7 @@ uses VXLAN tunneling over the WireGuard network.
 | VXLAN port | UDP 8472 |
 | kubeProxyReplacement | false |
 | Operator replicas | 1 |
-| Kubernetes API host | 10.203.53.5 |
+| Kubernetes API host | 192.0.2.5 |
 | Kubernetes API port | 6443 |
 | Pod network | 10.42.0.0/16 |
 | Service network | 10.43.0.0/16 |
@@ -1649,7 +1649,7 @@ sudo env \
   --set routingMode=tunnel \
   --set tunnelProtocol=vxlan \
   --set operator.replicas=1 \
-  --set-string k8sServiceHost=10.203.53.5 \
+  --set-string k8sServiceHost=192.0.2.5 \
   --set-string k8sServicePort=6443
 ```
 
@@ -1841,9 +1841,9 @@ flowchart TD
     Client["Kubernetes Management Client"]
 
     subgraph Servers["K3s Server Instances"]
-        A["p16v-vm<br/>10.203.53.5:6443"]
-        B["t480s-wsl<br/>10.203.53.6:6443"]
-        C["macbook-lima<br/>10.203.53.7:6443"]
+        A["p16v-vm<br/>192.0.2.5:6443"]
+        B["t480s-wsl<br/>192.0.2.6:6443"]
+        C["macbook-lima<br/>192.0.2.7:6443"]
     end
 
     subgraph Database["Embedded etcd Cluster"]
@@ -1892,13 +1892,13 @@ Run on the joining control-plane node.
 For the second server, test the initial server.
 
 ```bash
-ip -4 route get 10.203.53.5
+ip -4 route get 192.0.2.5
 
-ping -n -q -c 10 -W 2 10.203.53.5
+ping -n -q -c 10 -W 2 192.0.2.5
 
 for port in 6443 2379 2380 10250 4240; do
     if timeout 5 bash -c \
-        "exec 3<>/dev/tcp/10.203.53.5/$port"
+        "exec 3<>/dev/tcp/192.0.2.5/$port"
     then
         echo "TCP $port: PASS"
     else
@@ -1911,7 +1911,7 @@ Before adding the third server, check connectivity
 to both existing servers.
 
 ```bash
-for ip in 10.203.53.5 10.203.53.6; do
+for ip in 192.0.2.5 192.0.2.6; do
 
     echo "========== $ip =========="
 
@@ -1974,8 +1974,8 @@ The following procedure applies to:
 
 | Node | WireGuard IP |
 |---|---|
-| t480s-wsl | 10.203.53.6 |
-| macbook-lima | 10.203.53.7 |
+| t480s-wsl | 192.0.2.6 |
+| macbook-lima | 192.0.2.7 |
 
 Run on the joining server.
 
@@ -2043,7 +2043,7 @@ The temporary file is stored in memory.
   echo
 
   printf '%s\n' "$server_password" |
-    ssh -T -o ConnectTimeout=10 develop@10.203.53.5 \
+    ssh -T -o ConnectTimeout=10 developer@192.0.2.5 \
       'sudo -S -p "" cat /var/lib/rancher/k3s/server/token' \
       > "$tmp"
 
@@ -2079,13 +2079,13 @@ address=$(ip -o -4 addr show dev wg-oai |
   awk '{print $4}')
 
 case "$address" in
-    10.203.53.6/32)
+    192.0.2.6/32)
         node=t480s-wsl
-        ip=10.203.53.6
+        ip=192.0.2.6
         ;;
-    10.203.53.7/32)
+    192.0.2.7/32)
         node=macbook-lima
-        ip=10.203.53.7
+        ip=192.0.2.7
         ;;
     *)
         echo "Unexpected WireGuard address: $address"
@@ -2096,7 +2096,7 @@ esac
 test -s /etc/rancher/k3s/server-token
 
 cat > /etc/rancher/k3s/config.yaml <<YAML
-server: https://10.203.53.5:6443
+server: https://192.0.2.5:6443
 token-file: /etc/rancher/k3s/server-token
 
 node-name: $node
@@ -2252,9 +2252,9 @@ the MacBook Lima server.
 
 | Node | Client Endpoint | Peer Endpoint | Voting Member |
 |---|---|---|---|
-| p16v-vm | 10.203.53.5:2379 | 10.203.53.5:2380 | Yes |
-| t480s-wsl | 10.203.53.6:2379 | 10.203.53.6:2380 | Yes |
-| macbook-lima | 10.203.53.7:2379 | 10.203.53.7:2380 | Yes |
+| p16v-vm | 192.0.2.5:2379 | 192.0.2.5:2380 | Yes |
+| t480s-wsl | 192.0.2.6:2379 | 192.0.2.6:2380 | Yes |
+| macbook-lima | 192.0.2.7:2379 | 192.0.2.7:2380 | Yes |
 
 Recorded validation results:
 
@@ -2276,7 +2276,7 @@ normal cluster operation.
 Run on a control-plane node.
 
 ```bash
-for ip in 10.203.53.5 10.203.53.6 10.203.53.7; do
+for ip in 192.0.2.5 192.0.2.6 192.0.2.7; do
 
     echo "========== API Server $ip =========="
 
@@ -2348,9 +2348,9 @@ The validated cluster contains three dedicated agents.
 
 | Node | IP Address | Architecture | Registration Endpoint |
 |---|---|---|---|
-| p16v-wsl | 10.203.53.3 | amd64 | 10.203.53.5:6443 |
-| asus-wsl | 10.203.53.2 | amd64 | 10.203.53.6:6443 |
-| rpi5 | 10.203.53.1 | arm64 | 10.203.53.6:6443 |
+| p16v-wsl | 192.0.2.3 | amd64 | 192.0.2.5:6443 |
+| asus-wsl | 192.0.2.2 | amd64 | 192.0.2.6:6443 |
+| rpi5 | 192.0.2.1 | arm64 | 192.0.2.6:6443 |
 
 The worker nodes do not participate in etcd voting.
 
@@ -2406,7 +2406,7 @@ done
 Verify API connectivity.
 
 ```bash
-for ip in 10.203.53.5 10.203.53.6 10.203.53.7; do
+for ip in 192.0.2.5 192.0.2.6 192.0.2.7; do
 
     echo "========== $ip =========="
 
@@ -2474,14 +2474,14 @@ WireGuard address.
     awk '{print $4}')
 
   case "$address" in
-      10.203.53.3/32)
-          server=10.203.53.5
+      192.0.2.3/32)
+          server=192.0.2.5
           ;;
-      10.203.53.2/32)
-          server=10.203.53.5
+      192.0.2.2/32)
+          server=192.0.2.5
           ;;
-      10.203.53.1/24)
-          server=10.203.53.6
+      192.0.2.1/24)
+          server=192.0.2.6
           ;;
       *)
           echo "Unexpected WireGuard address."
@@ -2547,20 +2547,20 @@ address=$(ip -o -4 addr show dev wg-oai |
   awk '{print $4}')
 
 case "$address" in
-    10.203.53.3/32)
+    192.0.2.3/32)
         node=p16v-wsl
-        ip=10.203.53.3
-        server=10.203.53.5
+        ip=192.0.2.3
+        server=192.0.2.5
         ;;
-    10.203.53.2/32)
+    192.0.2.2/32)
         node=asus-wsl
-        ip=10.203.53.2
-        server=10.203.53.6
+        ip=192.0.2.2
+        server=192.0.2.6
         ;;
-    10.203.53.1/24)
+    192.0.2.1/24)
         node=rpi5
-        ip=10.203.53.1
-        server=10.203.53.6
+        ip=192.0.2.1
+        server=192.0.2.6
         ;;
     *)
         echo "Unexpected WireGuard address: $address"
@@ -2600,10 +2600,10 @@ address=$(ip -o -4 addr show dev wg-oai |
   awk '{print $4}')
 
 case "$address" in
-    10.203.53.1/24)
+    192.0.2.1/24)
         dependencies="network-online.target docker.service wg-quick@wg-oai.service"
         ;;
-    10.203.53.2/32|10.203.53.3/32)
+    192.0.2.2/32|192.0.2.3/32)
         dependencies="network-online.target wg-quick@wg-oai.service"
         ;;
     *)
@@ -2809,7 +2809,7 @@ Cilium Envoy deployment.
 | Virtual address width | 39 bits |
 | Physical address width | 48 bits |
 | Kubernetes node name | rpi5 |
-| WireGuard IP | 10.203.53.1 |
+| WireGuard IP | 192.0.2.1 |
 | Kubernetes role | Agent |
 | Container runtime | K3s containerd |
 
@@ -3471,7 +3471,7 @@ Reconnect through the Raspberry Pi LAN address.
 
 ```bash
 # Replace "develop" with your actual SSH username.
-ssh -t develop@10.0.0.191
+ssh -t developer@198.51.100.191
 ```
 
 Verify the running kernel and memory controller.
@@ -3529,10 +3529,10 @@ Complete the worker deployment procedure in Section 10.
 The Raspberry Pi uses the following agent configuration.
 
 ```yaml
-server: https://10.203.53.6:6443
+server: https://192.0.2.6:6443
 token-file: /etc/rancher/k3s/agent-token
 node-name: rpi5
-node-ip: 10.203.53.1
+node-ip: 192.0.2.1
 ```
 
 Verify the agent.
@@ -3979,7 +3979,7 @@ ls -lh
 The original backup was created on t480s-wsl at:
 
 ```text
-/home/develop/oai-k3s-backup/cilium-envoy-20261212-215526
+/home/developer/oai-k3s-backup/cilium-envoy-20261212-215526
 ```
 
 The original DaemonSet is managed by Helm.
@@ -4419,7 +4419,7 @@ to the WireGuard address of the server.
 |---|---|
 | Management node | rpi5 |
 | API server | p16v-vm |
-| API endpoint | https://10.203.53.5:6443 |
+| API endpoint | https://192.0.2.5:6443 |
 | Kubeconfig | ~/.kube/config |
 | Directory permissions | 0700 |
 | File permissions | 0600 |
@@ -4461,17 +4461,17 @@ credential.
   echo
 
   printf '%s\n' "$server_password" |
-    ssh -T -o ConnectTimeout=10 develop@10.203.53.5 \
+    ssh -T -o ConnectTimeout=10 developer@192.0.2.5 \
       'sudo -S -p "" cat /etc/rancher/k3s/k3s.yaml' \
       > "$tmp"
 
   unset server_password
 
   sed -i \
-    's|https://127.0.0.1:6443|https://10.203.53.5:6443|g' \
+    's|https://127.0.0.1:6443|https://192.0.2.5:6443|g' \
     "$tmp"
 
-  grep -Fq 'server: https://10.203.53.5:6443' "$tmp"
+  grep -Fq 'server: https://192.0.2.5:6443' "$tmp"
 
   chmod 600 "$tmp"
 
@@ -5499,7 +5499,7 @@ For continuous GPU utilization monitoring:
 
 ```bash
 # Replace "develop" with your actual SSH username.
-ssh -t develop@10.203.53.3 \
+ssh -t developer@192.0.2.3 \
   'watch -n 2 /usr/lib/wsl/lib/nvidia-smi'
 ```
 
@@ -5976,3 +5976,22 @@ Review its provenance and compatibility before reuse.
 ---
 
 <!-- OAI-K3S-README-PART-3B-END -->
+
+---
+
+### Documentation Address Sanitization
+
+Personal infrastructure addresses in the historical examples
+have been replaced with documentation-only IPv4 addresses.
+
+- `192.0.2.0/24` represents an example private overlay network.
+- `198.51.100.0/24` represents an example local network.
+- `developer` represents a generic local user account.
+- `example.com` represents a documentation-only email domain.
+
+These example addresses must not be used as actual deployment
+parameters. Substitute the appropriate locally managed addresses
+when reproducing the documented procedures.
+
+Kubernetes Pod CIDRs, Service CIDRs, cluster DNS references
+and functional deployment settings are preserved.

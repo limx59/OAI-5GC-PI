@@ -9,8 +9,8 @@ The date comes from the backup directory name. The user supplied the Bash histor
 
 | Item | Recorded value |
 | --- | --- |
-| Management host | `t480s-wsl` · `10.203.53.6` |
-| Target | `rpi5` · `10.203.53.1` · Linux ARM64 |
+| Management host | `t480s-wsl` · `192.0.2.6` |
+| Target | `rpi5` · `192.0.2.1` · Linux ARM64 |
 | Working directory on the management host | `~/oai-k3s-backup/cilium-envoy-20261212-215526` |
 | Input | `cilium-envoy.json`, a pre-change export of the upstream DaemonSet |
 | Generated files | `cilium-envoy-rpi5.json` and `envoy-amd64-patch.json` |
@@ -257,3 +257,22 @@ For the recorded six-node topology, expect five upstream and one Pi instance, al
 - The generator replaces `nodeSelector` but retains any original affinity. Review both when using another source export. [Kubernetes node selection](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/)
 - With `OnDelete`, a template change does not automatically roll all matching upstream Pods. Check actual images after upgrades. [Kubernetes DaemonSet updates](https://kubernetes.io/docs/tasks/manage-daemon/update-daemon-set/)
 - For future changes, review the rendered Helm configuration and maintain the Pi manifest under version control. Verify that the two placement rules stay disjoint and that the Pi proxy remains compatible with the agent. The original history only documents the direct intervention.
+
+---
+
+### Documentation Address Sanitization
+
+Personal infrastructure addresses in the historical examples
+have been replaced with documentation-only IPv4 addresses.
+
+- `192.0.2.0/24` represents an example private overlay network.
+- `198.51.100.0/24` represents an example local network.
+- `developer` represents a generic local user account.
+- `example.com` represents a documentation-only email domain.
+
+These example addresses must not be used as actual deployment
+parameters. Substitute the appropriate locally managed addresses
+when reproducing the documented procedures.
+
+Kubernetes Pod CIDRs, Service CIDRs, cluster DNS references
+and functional deployment settings are preserved.

@@ -46,20 +46,20 @@ flowchart TD
     end
 
     subgraph Control["K3s Control Plane"]
-        VM["P16v VMware<br/>10.203.53.5"]
-        T480["T480s WSL2<br/>10.203.53.6"]
-        MAC["MacBook Lima<br/>10.203.53.7"]
+        VM["P16v VMware<br/>192.0.2.5"]
+        T480["T480s WSL2<br/>192.0.2.6"]
+        MAC["MacBook Lima<br/>192.0.2.7"]
     end
 
     subgraph Network["Cluster Networking"]
-        WG["WireGuard VPN<br/>10.203.53.0/24"]
+        WG["WireGuard VPN<br/>192.0.2.0/24"]
         CNI["Cilium VXLAN<br/>Pod Network 10.42.0.0/16"]
     end
 
     subgraph Workers["Worker Nodes"]
-        P16["P16v WSL2<br/>GPU Worker<br/>10.203.53.3"]
-        ASUS["ASUS WSL2<br/>CPU Worker<br/>10.203.53.2"]
-        RPI["Raspberry Pi 5<br/>ARM64 Worker<br/>10.203.53.1"]
+        P16["P16v WSL2<br/>GPU Worker<br/>192.0.2.3"]
+        ASUS["ASUS WSL2<br/>CPU Worker<br/>192.0.2.2"]
+        RPI["Raspberry Pi 5<br/>ARM64 Worker<br/>192.0.2.1"]
     end
 
     CLI -->|Kubernetes API| VM
@@ -172,18 +172,18 @@ scheduled on the GPU worker.
 
 | Node | IP Address | Architecture | Role |
 |---|---|---|---|
-| p16v-vm | 10.203.53.5 | amd64 | Control Plane / etcd / Worker |
-| t480s-wsl | 10.203.53.6 | amd64 | Control Plane / etcd / Worker |
-| macbook-lima | 10.203.53.7 | amd64 | Control Plane / etcd / Worker |
-| p16v-wsl | 10.203.53.3 | amd64 | GPU Worker |
-| asus-wsl | 10.203.53.2 | amd64 | CPU Worker |
-| rpi5 | 10.203.53.1 | arm64 | ARM Worker / Management |
+| p16v-vm | 192.0.2.5 | amd64 | Control Plane / etcd / Worker |
+| t480s-wsl | 192.0.2.6 | amd64 | Control Plane / etcd / Worker |
+| macbook-lima | 192.0.2.7 | amd64 | Control Plane / etcd / Worker |
+| p16v-wsl | 192.0.2.3 | amd64 | GPU Worker |
+| asus-wsl | 192.0.2.2 | amd64 | CPU Worker |
+| rpi5 | 192.0.2.1 | arm64 | ARM Worker / Management |
 
 ### 2.3 Kubernetes Network
 
 | Network | CIDR |
 |---|---|
-| WireGuard | 10.203.53.0/24 |
+| WireGuard | 192.0.2.0/24 |
 | Pod Network | 10.42.0.0/16 |
 | Service Network | 10.43.0.0/16 |
 | CoreDNS | 10.43.0.10 |
@@ -280,7 +280,7 @@ Connect to the GPU worker from the Raspberry Pi.
 
 ```bash
 # Replace "develop" with your actual SSH username.
-ssh -t develop@10.203.53.3
+ssh -t developer@192.0.2.3
 ```
 
 Run the following commands inside the GPU worker.
@@ -462,7 +462,7 @@ of NVIDIA Container Toolkit.
 
 ```bash
 # Replace "develop" with your actual SSH username.
-ssh -t develop@10.203.53.3 '
+ssh -t developer@192.0.2.3 '
   set -eu
 
   sudo systemctl restart k3s-agent
@@ -728,7 +728,7 @@ also be considered when determining available capacity.
 
 ```bash
 # Replace "develop" with your actual SSH username.
-ssh -t develop@10.203.53.3 \
+ssh -t developer@192.0.2.3 \
   '/usr/lib/wsl/lib/nvidia-smi'
 ```
 
@@ -736,7 +736,7 @@ Continuous monitoring:
 
 ```bash
 # Replace "develop" with your actual SSH username.
-ssh -t develop@10.203.53.3 \
+ssh -t developer@192.0.2.3 \
   'watch -n 2 /usr/lib/wsl/lib/nvidia-smi'
 ```
 
@@ -974,7 +974,7 @@ Run from the Raspberry Pi.
 
 ```bash
 # Replace "develop" with your actual SSH username.
-ssh -t develop@10.203.53.3 '
+ssh -t developer@192.0.2.3 '
   echo "=== WireGuard ==="
   systemctl is-enabled wg-quick@wg-oai
   systemctl is-active wg-quick@wg-oai
@@ -1087,7 +1087,7 @@ Verify the NVIDIA runtime configuration.
 
 ```bash
 # Replace "develop" with your actual SSH username.
-ssh -t develop@10.203.53.3 '
+ssh -t developer@192.0.2.3 '
   sudo grep -i -A 8 nvidia \
     /var/lib/rancher/k3s/agent/etc/containerd/config.toml
 
@@ -1136,3 +1136,22 @@ kubectl -n nvidia-device-plugin delete pod \
 - [K3s Helm Integration](https://docs.k3s.io/helm)
 - [K3s Alternative Container Runtimes](https://docs.k3s.io/advanced)
 - [Kubernetes GPU Scheduling](https://kubernetes.io/docs/tasks/manage-gpus/scheduling-gpus/)
+
+---
+
+### Documentation Address Sanitization
+
+Personal infrastructure addresses in the historical examples
+have been replaced with documentation-only IPv4 addresses.
+
+- `192.0.2.0/24` represents an example private overlay network.
+- `198.51.100.0/24` represents an example local network.
+- `developer` represents a generic local user account.
+- `example.com` represents a documentation-only email domain.
+
+These example addresses must not be used as actual deployment
+parameters. Substitute the appropriate locally managed addresses
+when reproducing the documented procedures.
+
+Kubernetes Pod CIDRs, Service CIDRs, cluster DNS references
+and functional deployment settings are preserved.
