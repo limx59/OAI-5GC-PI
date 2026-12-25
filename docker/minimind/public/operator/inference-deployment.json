@@ -1,0 +1,178 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "labels": {
+      "app.kubernetes.io/component": "inference",
+      "app.kubernetes.io/name": "minimind"
+    },
+    "name": "minimind-inference",
+    "namespace": "minimind"
+  },
+  "spec": {
+    "replicas": 1,
+    "revisionHistoryLimit": 3,
+    "selector": {
+      "matchLabels": {
+        "app.kubernetes.io/component": "inference",
+        "app.kubernetes.io/name": "minimind"
+      }
+    },
+    "strategy": {
+      "type": "Recreate"
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/component": "inference",
+          "app.kubernetes.io/name": "minimind"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "containers": [
+          {
+            "env": [
+              {
+                "name": "MODEL_MANIFEST_SHA256",
+                "value": "91de0a21c57d15a342c1b9c9127737fb7ec555ea8c832f9ae6fd519f1c82cff5"
+              },
+              {
+                "name": "MODEL_WEIGHT_SHA256",
+                "value": "919751082a953870732928c1614d5313dd79c26c65febe9c4b15b6f69b3c37f2"
+              },
+              {
+                "name": "VLLM_API_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "VLLM_API_KEY",
+                    "name": "minimind-inference-auth"
+                  }
+                }
+              },
+              {
+                "name": "CUDA_VISIBLE_DEVICES",
+                "value": "0"
+              },
+              {
+                "name": "VLLM_HOST_IP",
+                "value": "127.0.0.1"
+              }
+            ],
+            "image": "docker.io/limx59/oai-ai-minimind-public:inference-gpu-nvidia-cu132-weightless-v1@sha256:9980c6827ddce39e8963c3471b4519478849a2426d4aaa073ae1b211defdb28b",
+            "imagePullPolicy": "IfNotPresent",
+            "livenessProbe": {
+              "failureThreshold": 5,
+              "httpGet": {
+                "path": "/health",
+                "port": "http"
+              },
+              "periodSeconds": 30,
+              "timeoutSeconds": 5
+            },
+            "name": "inference",
+            "ports": [
+              {
+                "containerPort": 8000,
+                "name": "http",
+                "protocol": "TCP"
+              }
+            ],
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/health",
+                "port": "http"
+              },
+              "periodSeconds": 10,
+              "timeoutSeconds": 5
+            },
+            "resources": {
+              "limits": {
+                "cpu": "8",
+                "memory": "12Gi",
+                "nvidia.com/gpu": "1"
+              },
+              "requests": {
+                "cpu": "2",
+                "memory": "4Gi",
+                "nvidia.com/gpu": "1"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "privileged": false
+            },
+            "startupProbe": {
+              "failureThreshold": 180,
+              "httpGet": {
+                "path": "/health",
+                "port": "http"
+              },
+              "periodSeconds": 10,
+              "timeoutSeconds": 5
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/model",
+                "name": "model-storage",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/dev/shm",
+                "name": "shared-memory"
+              },
+              {
+                "mountPath": "/tmp",
+                "name": "runtime-cache"
+              }
+            ]
+          }
+        ],
+        "enableServiceLinks": false,
+        "nodeSelector": {
+          "GPU-Node": "true",
+          "kubernetes.io/arch": "amd64",
+          "kubernetes.io/hostname": "p16v-wsl"
+        },
+        "runtimeClassName": "nvidia",
+        "securityContext": {
+          "runAsGroup": 0,
+          "runAsNonRoot": true,
+          "runAsUser": 2000,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "terminationGracePeriodSeconds": 60,
+        "volumes": [
+          {
+            "name": "model-storage",
+            "persistentVolumeClaim": {
+              "claimName": "minimind-model-pvc",
+              "readOnly": true
+            }
+          },
+          {
+            "emptyDir": {
+              "medium": "Memory",
+              "sizeLimit": "1Gi"
+            },
+            "name": "shared-memory"
+          },
+          {
+            "emptyDir": {
+              "sizeLimit": "8Gi"
+            },
+            "name": "runtime-cache"
+          }
+        ]
+      }
+    }
+  }
+}

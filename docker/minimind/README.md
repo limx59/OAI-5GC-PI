@@ -323,3 +323,18 @@ and the complete source index.
 - [120b1-local-e2e-test-v2.sh](public/scripts/120b1-local-e2e-test-v2.sh)
 - [120b-local-e2e-test.sh](public/scripts/120b-local-e2e-test.sh)
 - [121-publish-public-images.sh](public/scripts/121-publish-public-images.sh)
+
+<!-- MINIMIND-K3S-BASELINE-20261224 -->
+
+## Kubernetes Operator Integration
+
+The public MiniMind container architecture now includes
+independent Operator V2 and V3 images.
+
+Operator V3 extends inference lifecycle management with
+agent resource reconciliation.
+
+- [Public image inventory](public/README.md)
+- [Operator V2](public/operator/README.md)
+- [Operator V3](public/operator-v3/README.md)
+- [Kubernetes deployment](../../k3s/ai-ran/deployment/minimind/README.md)

@@ -1,0 +1,139 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "minimind-agent",
+    "namespace": "minimind",
+    "labels": {
+      "app.kubernetes.io/name": "minimind",
+      "app.kubernetes.io/component": "agent"
+    }
+  },
+  "spec": {
+    "replicas": 1,
+    "revisionHistoryLimit": 3,
+    "strategy": {
+      "type": "Recreate"
+    },
+    "selector": {
+      "matchLabels": {
+        "app.kubernetes.io/name": "minimind",
+        "app.kubernetes.io/component": "agent"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app.kubernetes.io/name": "minimind",
+          "app.kubernetes.io/component": "agent"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "enableServiceLinks": false,
+        "terminationGracePeriodSeconds": 30,
+        "nodeSelector": {
+          "kubernetes.io/arch": "amd64",
+          "kubernetes.io/hostname": "p16v-wsl"
+        },
+        "securityContext": {
+          "runAsNonRoot": true,
+          "runAsUser": 10001,
+          "runAsGroup": 10001,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "agent",
+            "image": "docker.io/limx59/oai-ai-minimind-public:agent-weightless-v1@sha256:7be6e7a8751137183196a0043a52dea51f3b2d462026e1b11a90caa4abbc9dda",
+            "imagePullPolicy": "IfNotPresent",
+            "ports": [
+              {
+                "name": "http",
+                "containerPort": 8001,
+                "protocol": "TCP"
+              }
+            ],
+            "env": [
+              {
+                "name": "VLLM_HOST",
+                "value": "minimind-inference.minimind.svc.cluster.local"
+              },
+              {
+                "name": "VLLM_PORT",
+                "value": "8000"
+              },
+              {
+                "name": "VLLM_API_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "minimind-inference-auth",
+                    "key": "VLLM_API_KEY"
+                  }
+                }
+              },
+              {
+                "name": "AGENT_API_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "minimind-agent-auth",
+                    "key": "AGENT_API_KEY"
+                  }
+                }
+              }
+            ],
+            "securityContext": {
+              "privileged": false,
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "resources": {
+              "requests": {
+                "cpu": "100m",
+                "memory": "64Mi"
+              },
+              "limits": {
+                "cpu": "1",
+                "memory": "256Mi"
+              }
+            },
+            "startupProbe": {
+              "httpGet": {
+                "path": "/live",
+                "port": "http"
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 5,
+              "failureThreshold": 24
+            },
+            "livenessProbe": {
+              "httpGet": {
+                "path": "/live",
+                "port": "http"
+              },
+              "periodSeconds": 15,
+              "timeoutSeconds": 5,
+              "failureThreshold": 3
+            },
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/health",
+                "port": "http"
+              },
+              "periodSeconds": 10,
+              "timeoutSeconds": 5,
+              "failureThreshold": 3
+            }
+          }
+        ]
+      }
+    }
+  }
+}

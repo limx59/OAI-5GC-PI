@@ -1,0 +1,259 @@
+import copy
+import http.client
+import json
+import os
+import ssl
+import time
+from pathlib import Path
+
+VERSION = "ai-ran.example.org/v1alpha1"
+
+CR = (
+    "/apis/" + VERSION
+    + "/namespaces/minimind/miniminds/full1280"
+)
+
+PVC = (
+    "/api/v1/namespaces/minimind/"
+    "persistentvolumeclaims/minimind-model-pvc"
+)
+
+JOBS = "/apis/batch/v1/namespaces/minimind/jobs"
+
+NAME = "minimind-model-init"
+
+SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+
+PIN = (
+    "docker.io/limx59/oai-ai-minimind-public:"
+    "model-weightless-v1@sha256:"
+    "9debc02a582c818f1f89e5e341ae1bf6dd920d4963e97dd7b0b25c4997fd63d3"
+)
+
+CLAIM_UID = "ai-ran.example.org/claim-uid"
+
+def api(method, path, body=None):
+    conn = http.client.HTTPSConnection(
+        os.environ["KUBERNETES_SERVICE_HOST"],
+        int(os.environ["KUBERNETES_SERVICE_PORT_HTTPS"]),
+        context=ssl.create_default_context(
+            cafile=str(SA / "ca.crt")
+        ),
+        timeout=15
+    )
+
+    try:
+        headers = {
+            "Authorization":
+                "Bearer " + (SA / "token").read_text().strip()
+        }
+
+        headers["Content-Type"] = (
+            "application/merge-patch+json"
+            if method == "PATCH"
+            else "application/json"
+        )
+
+        conn.request(
+            method,
+            path,
+            None if body is None else json.dumps(body),
+            headers
+        )
+
+        response = conn.getresponse()
+
+        raw = response.read()
+
+        if response.status == 404 and method == "GET":
+            return None
+
+        if not 200 <= response.status < 300:
+            raise RuntimeError(
+                "HTTP " + str(response.status)
+            )
+
+        return json.loads(raw)
+
+    finally:
+        conn.close()
+
+def model_job(template, uid, claim_uid):
+    job = copy.deepcopy(template)
+
+    spec = job["spec"]
+
+    pod = spec["template"]["spec"]
+
+    container, = pod["containers"]
+
+    volume, = pod["volumes"]
+
+    mount, = container["volumeMounts"]
+
+    if (
+        job["kind"] != "Job"
+        or container["image"] != PIN
+        or container.get("command")
+        or container.get("args")
+        or pod.get("initContainers")
+        or pod.get("automountServiceAccountToken") is not False
+        or volume["persistentVolumeClaim"]["claimName"]
+        != "minimind-model-pvc"
+        or mount["name"] != volume["name"]
+        or mount["mountPath"] != "/model"
+    ):
+        raise ValueError("Unexpected model template")
+
+    job.pop("status", None)
+
+    job["metadata"] = {
+        "name": NAME,
+        "namespace": "minimind",
+        "labels": template["metadata"]["labels"],
+        "annotations": {
+            CLAIM_UID: claim_uid
+        },
+        "ownerReferences": [
+            {
+                "apiVersion": VERSION,
+                "kind": "MiniMind",
+                "name": "full1280",
+                "uid": uid,
+                "controller": True
+            }
+        ]
+    }
+
+    mount["readOnly"] = True
+
+    volume["persistentVolumeClaim"]["readOnly"] = True
+
+    spec["backoffLimit"] = 3
+
+    spec["activeDeadlineSeconds"] = 600
+
+    return job
+
+def reconcile(template, request=api):
+    cr = request("GET", CR)
+
+    if not cr or cr["metadata"].get("deletionTimestamp"):
+        return "Idle"
+
+    meta = cr["metadata"]
+
+    def report(phase, reason):
+        status = {
+            "phase": phase,
+            "reason": reason,
+            "observedGeneration": meta["generation"]
+        }
+
+        if cr.get("status") != status:
+            request(
+                "PATCH",
+                CR + "/status",
+                {
+                    "metadata": {
+                        "resourceVersion": meta["resourceVersion"]
+                    },
+                    "status": status
+                }
+            )
+
+        return reason
+
+    if cr["spec"].get("modelClaim") != "minimind-model-pvc":
+        return report("Degraded", "UnexpectedClaim")
+
+    claim = request("GET", PVC)
+
+    if (
+        not claim
+        or claim["metadata"].get("deletionTimestamp")
+        or claim.get("status", {}).get("phase") != "Bound"
+    ):
+        return report("Pending", "WaitingForPVC")
+
+    if claim["spec"].get("volumeName") != "minimind-model-pv":
+        return report("Degraded", "UnexpectedVolume")
+
+    claim_uid = claim["metadata"]["uid"]
+
+    job = request("GET", JOBS + "/" + NAME)
+
+    if job is None:
+        request(
+            "POST",
+            JOBS,
+            model_job(
+                template,
+                meta["uid"],
+                claim_uid
+            )
+        )
+
+        return report("Initializing", "JobCreated")
+
+    info = job["metadata"]
+
+    if info.get("deletionTimestamp"):
+        return report("Pending", "JobTerminating")
+
+    if not any(
+        ref.get("uid") == meta["uid"]
+        and ref.get("controller") is True
+        for ref in info.get("ownerReferences", [])
+    ):
+        return report(
+            "Degraded",
+            "JobOwnershipConflict"
+        )
+
+    if (
+        info.get("annotations", {}).get(CLAIM_UID)
+        != claim_uid
+    ):
+        return report("Degraded", "ClaimChanged")
+
+    flags = {
+        condition["type"]
+        for condition in job.get(
+            "status", {}
+        ).get("conditions", [])
+        if condition["status"] == "True"
+    }
+
+    if flags & {"Failed", "FailureTarget"}:
+        return report("Degraded", "ModelJobFailed")
+
+    if "Complete" in flags:
+        return report(
+            "MetadataReady",
+            "ModelJobComplete"
+        )
+
+    return report("Initializing", "JobRunning")
+
+if __name__ == "__main__":
+    template = json.loads(
+        Path("/operator/job.json").read_text()
+    )
+
+    while True:
+        try:
+            print(
+                reconcile(template),
+                flush=True
+            )
+
+        except Exception as exc:
+            print(
+                "Reconcile error",
+                type(exc).__name__,
+                str(exc) if type(exc) is RuntimeError else "",
+                flush=True
+            )
+
+        time.sleep(15)

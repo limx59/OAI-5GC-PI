@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!.dockerignore
+!minimind_operator.py
+!job.json
+!inference-deployment.json
+!inference-service.json
+!agent-deployment.json
+!agent-service.json

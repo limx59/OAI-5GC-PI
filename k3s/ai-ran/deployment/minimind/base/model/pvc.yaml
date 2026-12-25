@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: minimind-model-pvc
+  namespace: minimind
+  labels:
+    app.kubernetes.io/name: minimind
+    app.kubernetes.io/component: model
+spec:
+  accessModes:
+    - ReadWriteOnce
+  volumeMode: Filesystem
+  storageClassName: ""
+  volumeName: minimind-model-pv
+  resources:
+    requests:
+      storage: 2Gi

@@ -94,7 +94,7 @@ experiments across the following research areas:
 | Open5GS on K3s | Planned |
 | OAI and OCUDU on K3s | Planned |
 | FlexRIC on K3s | Planned |
-| AI-RAN applications | Planned |
+| AI-RAN applications | MiniMind baseline validated |
 
 The validation baseline was established in December 2026.
 
@@ -107,7 +107,7 @@ The validation baseline was established in December 2026.
 | `open5gs/` | Planned Open5GS deployment |
 | `ocudu/` | Planned OCUDU deployment |
 | `flexric/` | Planned RIC and xApp integration |
-| `ai-ran/` | Planned AI-RAN workloads |
+| `ai-ran/` | MiniMind training and deployment |
 | `scripts/` | Cluster management automation |
 | `tests/` | Infrastructure and application validation |
 | `docs/` | Architecture and experimental documentation |
@@ -5995,3 +5995,19 @@ when reproducing the documented procedures.
 
 Kubernetes Pod CIDRs, Service CIDRs, cluster DNS references
 and functional deployment settings are preserved.
+
+<!-- MINIMIND-K3S-BASELINE-20261224 -->
+
+## MiniMind AI-RAN Application Deployment
+
+The MiniMind application baseline was validated on
+December 24, 2026.
+
+The deployment includes model initialization, GPU vLLM
+inference, a CPU tool-calling agent and Operator V3.
+
+- [AI-RAN research and training](ai-ran/README.md)
+- [MiniMind deployment and acceptance](ai-ran/deployment/minimind/README.md)
+
+Continual learning and AI-RAN-specific tools remain
+future research objectives.

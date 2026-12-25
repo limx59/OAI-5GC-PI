@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - pv.yaml
+  - minimind.yaml
+patches:
+  - target:
+      kind: Deployment
+      name: minimind-operator
+    patch: |-
+      - op: add
+        path: /spec/template/spec/nodeSelector/kubernetes.io~1hostname
+        value: replace-operator-node

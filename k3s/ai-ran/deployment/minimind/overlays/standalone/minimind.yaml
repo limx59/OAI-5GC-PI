@@ -1,0 +1,11 @@
+apiVersion: ai-ran.example.org/v1alpha1
+kind: MiniMind
+metadata:
+  name: full1280
+  namespace: minimind
+spec:
+  agent:
+    enabled: false
+  inference:
+    enabled: false
+  modelClaim: minimind-model-pvc

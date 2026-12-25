@@ -1,0 +1,64 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: miniminds.ai-ran.example.org
+spec:
+  conversion:
+    strategy: None
+  group: ai-ran.example.org
+  names:
+    kind: MiniMind
+    listKind: MiniMindList
+    plural: miniminds
+    singular: minimind
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.reason
+      name: Reason
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          spec:
+            properties:
+              agent:
+                properties:
+                  enabled:
+                    default: false
+                    type: boolean
+                type: object
+              inference:
+                properties:
+                  enabled:
+                    default: false
+                    type: boolean
+                type: object
+              modelClaim:
+                enum:
+                - minimind-model-pvc
+                type: string
+            required:
+            - modelClaim
+            type: object
+          status:
+            properties:
+              observedGeneration:
+                format: int64
+                type: integer
+              phase:
+                type: string
+              reason:
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

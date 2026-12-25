@@ -2073,3 +2073,22 @@ directly on their GPU host.
 Personal SSH configuration, actual private network addresses,
 VPN configuration and credentials are not distributed with
 the project.
+
+<!-- MINIMIND-K3S-BASELINE-20261224 -->
+
+## MiniMind Kubernetes Deployment Baseline
+
+The trained MiniMind model has been integrated into
+the K3s platform using independent weightless container
+images and Operator V3.
+
+The December 24, 2026 acceptance suite validated GPU
+inference, agent authentication, mathematical tool
+execution, targeted retry and independent-client E2E.
+
+- [Deployment architecture and acceptance](deployment/minimind/README.md)
+- [Public image inventory](../../docker/minimind/public/README.md)
+
+Future work includes natural-language generalization,
+experience collection, incremental training, model
+evaluation and controlled model promotion.
