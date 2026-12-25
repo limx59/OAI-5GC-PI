@@ -44,19 +44,19 @@ containers and requires a local port-forward session.
 
 Run from the repository root.
 
-~~bash
+```bash
 kubectl --context default -n minimind exec -i \
     deployment/minimind-agent -- python3 -IBu - \
     < k3s/ai-ran/deployment/minimind/tests/test-agent-api.py
-~~
+```
 
 ## Agent Functional Test
 
-~~bash
+```bash
 kubectl --context default -n minimind exec -i \
     deployment/minimind-agent -- python3 -IBu - \
     < k3s/ai-ran/deployment/minimind/tests/test-agent-functional.py
-~~
+```
 
 The functional test validates five mathematical requests
 and three invalid input cases.
@@ -73,18 +73,18 @@ http://127.0.0.1:18001/v1/solve
 Establish a localhost-only port-forward session in a
 separate terminal.
 
-~~bash
+```bash
 kubectl --context default -n minimind port-forward \
     --address 127.0.0.1 \
     service/minimind-agent 18001:8001
-~~
+```
 
 Then execute the client from the repository root.
 
-~~bash
+```bash
 python3 -IBu \
     k3s/ai-ran/deployment/minimind/tests/test-e2e.py
-~~
+```
 
 Stop the port-forward session after testing.
 

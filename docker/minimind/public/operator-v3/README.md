@@ -8,7 +8,7 @@ model and inference behavior.
 
 ## Reconciliation
 
-~~mermaid
+```mermaid
 flowchart TD
     CR["MiniMind CR"]
     Model["Model initialization"]
@@ -20,7 +20,7 @@ flowchart TD
     Model --> Inference
     Inference -->|Inference enabled and ready| Agent
     Agent --> Ready
-~~
+```
 
 Agent reconciliation requires enabled and ready inference.
 
@@ -50,9 +50,9 @@ The templates are embedded in the independent Operator image.
 Run from the complete Operator V3 build context on an
 AMD64 Docker build host.
 
-~~bash
+```bash
 docker buildx build --platform linux/amd64 --load --tag minimind-public-local:operator-v3 .
-~~
+```
 
 Use a new version tag when changing the validated source.
 Do not overwrite the preserved release image.

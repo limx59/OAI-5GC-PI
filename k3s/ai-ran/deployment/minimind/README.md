@@ -10,7 +10,7 @@ The deployment baseline was validated on December 24, 2026.
 
 ## Architecture
 
-~~mermaid
+```mermaid
 flowchart TD
     Client["Independent API Client"]
     CR["MiniMind Custom Resource"]
@@ -33,7 +33,7 @@ flowchart TD
     Agent --> Inference
     Job --> PVC
     PVC --> Inference
-~~
+```
 
 ## Components
 
@@ -109,7 +109,7 @@ A clean-cluster replay remains a separate validation task.
 
 ## MiniMind Custom Resource
 
-~~yaml
+```yaml
 apiVersion: ai-ran.example.org/v1alpha1
 kind: MiniMind
 metadata:
@@ -121,25 +121,25 @@ spec:
     enabled: true
   agent:
     enabled: true
-~~
+```
 
 Expected final status:
 
-~~yaml
+```yaml
 status:
   phase: Ready
   reason: AgentReady
-~~
+```
 
 The observed generation must match the resource generation.
 
 ## Runtime Verification
 
-~~bash
+```bash
 kubectl -n minimind get deployment,pod,service,job,pvc
 kubectl -n minimind get minimind full1280 -o yaml
 kubectl -n minimind logs deployment/minimind-operator --tail=20
-~~
+```
 
 ## API Interfaces
 
@@ -158,20 +158,20 @@ JSON object with a single question field.
 
 Example:
 
-~~json
+```json
 {"question": "请计算12+34"}
-~~
+```
 
 Example verified response:
 
-~~json
+```json
 {
   "verified": true,
   "plan": "1",
   "retries": 0,
   "answer": "46"
 }
-~~
+```
 
 ## Agent Input Contract
 
@@ -190,11 +190,11 @@ input format for controlled tool-calling experiments.
 
 Example multi-expression request:
 
-~~json
+```json
 {
   "question": "请计算12+34，另外请计算123*45，顺便请计算(12+34)*5"
 }
-~~
+```
 
 The agent verifies required model-generated tool calls.
 Missing calls are retried individually.
@@ -315,14 +315,14 @@ required by the current deployment configuration.
 The standalone MiniMind custom resource intentionally starts
 with inference and agent disabled.
 
-~~yaml
+```yaml
 spec:
   modelClaim: minimind-model-pvc
   inference:
     enabled: false
   agent:
     enabled: false
-~~
+```
 
 The enabled custom resource shown earlier in this document
 represents the final operational state, not the initial
@@ -338,17 +338,17 @@ to an existing active MiniMind installation.
 
 Run the following commands from the repository root.
 
-~~bash
+```bash
 cd "$HOME/Work/oai-5gc-pi-review"
 bash k3s/ai-ran/deployment/minimind/scripts/render-standalone.sh p16v-wsl
-~~
+```
 
 The render script accepts the model node and an optional
 operator node.
 
-~~text
+```text
 render-standalone.sh MODEL_NODE [OPERATOR_NODE]
-~~
+```
 
 When the second argument is omitted, the operator node
 defaults to the model node.
@@ -428,11 +428,11 @@ manifests to the running cluster.
 The validated online installation remains enabled with
 the following status:
 
-~~yaml
+```yaml
 status:
   phase: Ready
   reason: AgentReady
-~~
+```
 
 The repository configuration and render script were
 updated without recreating the existing workloads.
